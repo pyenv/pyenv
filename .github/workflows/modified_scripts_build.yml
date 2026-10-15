@@ -112,7 +112,7 @@ jobs:
       - if: runner.os == 'macOS' && runner.arch != 'X64'
         run: |
           #prerequisites
-          HOMEBREW_NO_INSTALL_UPGRADE=1 brew install openssl readline sqlite3 xz tcl-tk@8 libb2 zstd gdbm
+          HOMEBREW_NO_INSTALL_UPGRADE=1 brew install openssl readline sqlite3 xz tcl-tk@8 libb2 zstd gdbm mpdecimal
       - run: |
           if [[ "${{ matrix.python-version }}" =~ pypy.*-(src|dev) ]]; then
             export PYENV_BOOTSTRAP_VERSION=pypy2.7
