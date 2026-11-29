@@ -2,7 +2,7 @@
 # make-fixture.sh — create a realistic pyenv versions/ layout for profiling
 #
 # Usage:
-#   ./bench/make-fixture.sh <pyenv-root> [--large]
+#   ./bench/make-fixture.sh <pyenv-root> [--large|--many]
 #
 # Creates:
 #   - 3 real Python versions (3.10.0, 3.11.0, 3.12.0) with typical bin/ executables
@@ -15,13 +15,18 @@
 #   - 30 virtualenvs (10 per version)
 #   - Stress test for native-api's "dozens of virtualenvs" scenario
 #
+# With --many:
+#   - 73 Python versions (2.0.0 .. 3.5.5, plus 3.12.0), no virtualenvs
+#
 # Idempotent: removes and recreates the versions/ directory.
 
 set -euo pipefail
 
-PYENV_ROOT="${1:?Usage: make-fixture.sh <pyenv-root> [--large]}"
+PYENV_ROOT="${1:?Usage: make-fixture.sh <pyenv-root> [--large|--many]}"
 LARGE=0
+MANY=0
 [[ "${2:-}" == "--large" ]] && LARGE=1
+[[ "${2:-}" == "--many" ]] && MANY=1
 
 VERSIONS_DIR="${PYENV_ROOT}/versions"
 
@@ -88,7 +93,10 @@ make_venv() {
 
 # ── Build the fixture ────────────────────────────────────────────────
 
-if (( LARGE )); then
+if (( MANY )); then
+  VERSIONS=({2..3}.{0..5}.{0..5} 3.12.0)
+  VENVS_PER_VERSION=0
+elif (( LARGE )); then
   VERSIONS=(3.9.0 3.10.0 3.10.5 3.11.0 3.11.7 3.12.0)
   VENVS_PER_VERSION=10
 else
@@ -125,7 +133,7 @@ VENV_NAMES=(
 
 venv_idx=0
 for ver in "${VERSIONS[@]}"; do
-  for i in $(seq 1 "$VENVS_PER_VERSION"); do
+  for (( i = 1; i <= VENVS_PER_VERSION; i++ )); do
     venv_name="${VENV_NAMES[$venv_idx]}"
     # Vary the number of executables (15-25)
     num_bins=$(( 15 + (venv_idx % 11) ))
