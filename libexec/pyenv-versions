@@ -204,7 +204,7 @@ for path in ${versions_dir_entries[@]+"${versions_dir_entries[@]}"}; do
     if [[ -z $skip_envs ]]; then
       for env_path in "${path}/envs/"*; do
         if [ -d "${env_path}" ]; then
-          print_version "${env_path#${PYENV_ROOT}/versions/}" "${env_path}"
+          print_version "${env_path#"${versions_dir}"/}" "${env_path}"
         fi
       done
     fi

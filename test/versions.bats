@@ -93,6 +93,18 @@ OUT
 OUT
 }
 
+@test "envs in a symlinked versions directory" {
+  stub_system_python
+  mkdir -p "${PYENV_TEST_DIR}/versions/3.4.0/envs/foo" "$PYENV_ROOT"
+  ln -s "${PYENV_TEST_DIR}/versions" "${PYENV_ROOT}/versions"
+  PYENV_VERSION=3.4.0/envs/foo run pyenv-versions
+  assert_success <<OUT
+  system
+  3.4.0
+* 3.4.0/envs/foo (set by PYENV_VERSION environment variable)
+OUT
+}
+
 @test "skips envs with --skip-envs" {
   stub_system_python
   create_version "3.3.3"
