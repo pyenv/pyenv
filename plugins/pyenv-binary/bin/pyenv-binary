@@ -29,9 +29,9 @@ list_commands() {
 }
 
 # Provide pyenv completions
-if [ "$1" = "--complete" ]; then
+if [ "${1:-}" = "--complete" ]; then
   shift
-  if [ -z "$1" ]; then
+  if [ -z "${1:-}" ]; then
     list_commands
   else
     command_path="${libexec}/pyenv-binary-$1"
@@ -41,7 +41,7 @@ if [ "$1" = "--complete" ]; then
   exit
 fi
 
-subcommand="$1"
+subcommand="${1:-}"
 if [ -z "$subcommand" ]; then
   { pyenv-help binary
     echo
@@ -58,7 +58,7 @@ if [ ! -x "$command_path" ]; then
   exit 1
 fi
 
-if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   exec pyenv-help "binary-${subcommand}"
 fi
 
