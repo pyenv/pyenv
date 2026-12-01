@@ -192,6 +192,9 @@ if sort --version-sort </dev/null >/dev/null 2>&1; then
     IFS="$OLDIFS"
 fi
 
+# $versions_dir and its entries may be symlinks but this should not matter.
+# So walk the logical structure --
+# but to compare whether one is a descendant of the other, use real structure.
 for path in ${versions_dir_entries[@]+"${versions_dir_entries[@]}"}; do
   if [ -d "$path" ]; then
     if [[ -n $skip_aliases && -L $path ]]; then
