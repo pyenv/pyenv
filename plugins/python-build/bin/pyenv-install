@@ -187,11 +187,13 @@ IFS="$OLDIFS"
 for script in "${scripts[@]}"; do source "$script"; done
 
 COMBINED_STATUS=0
+REQUESTED_BOOTSTRAP_VERSION="${PYENV_BOOTSTRAP_VERSION}"
 for i in "${!DEFINITIONS[@]}"; do
   DEFINITION="${DEFINITIONS[$i]}"
   VERSION_ALIAS="${ALIASES[$i]}"
   STATUS=0
   PREFIX_EXISTS=
+  PYENV_BOOTSTRAP_VERSION="${REQUESTED_BOOTSTRAP_VERSION}"
 
   # Try to resolve a prefix if user indeed gave a prefix.
   # We install the version under the resolved name
