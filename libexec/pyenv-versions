@@ -99,7 +99,7 @@ if ! enable -f "${BASH_SOURCE%/*}"/pyenv-realpath.dylib realpath 2>/dev/null; th
 fi
 
 if [ -d "$versions_dir" ]; then
-  versions_dir="$(realpath "$versions_dir")"
+  real_versions_dir="$(realpath "$versions_dir")"
 fi
 
 if ((${BASH_VERSINFO[0]} > 3)); then
@@ -192,19 +192,22 @@ if sort --version-sort </dev/null >/dev/null 2>&1; then
     IFS="$OLDIFS"
 fi
 
+# $versions_dir and its entries may be symlinks but this should not matter.
+# So walk the logical structure --
+# but to compare whether one is a descendant of the other, use real structure.
 for path in ${versions_dir_entries[@]+"${versions_dir_entries[@]}"}; do
   if [ -d "$path" ]; then
     if [[ -n $skip_aliases && -L $path ]]; then
-      target="$(realpath "$path")"
-      [ "${target%/*}" == "$versions_dir" ] && continue
-      [ "${target%/*/envs/*}" == "$versions_dir" ] && continue
+      target="$(realpath "${real_versions_dir}/${path##*/}")"
+      [ "${target%/*}" == "$real_versions_dir" ] && continue
+      [ "${target%/*/envs/*}" == "$real_versions_dir" ] && continue
     fi
     print_version "${path##*/}" "$path"
     # virtual environments created by anaconda/miniconda/pyenv-virtualenv
     if [[ -z $skip_envs ]]; then
       for env_path in "${path}/envs/"*; do
         if [ -d "${env_path}" ]; then
-          print_version "${env_path#${PYENV_ROOT}/versions/}" "${env_path}"
+          print_version "${env_path#"${versions_dir}"/}" "${env_path}"
         fi
       done
     fi

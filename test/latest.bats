@@ -159,6 +159,19 @@ echo 3.14.6
 !
 }
 
+@test "resolves a single match without sorting" {
+  create_stub pyenv-versions <<!
+echo 3.11.9
+echo 3.12.4
+!
+  create_stub sort 'echo "unexpected sort call" >&2; exit 1'
+  run pyenv-latest 3.12
+  assert_success
+  assert_output <<!
+3.12.4
+!
+}
+
 @test "falls back to argument with -b" {
   create_stub pyenv-versions
   run pyenv-latest -b nonexistent
@@ -372,4 +385,39 @@ echo 3.12.0-rc1
 !
   run pyenv-latest -k --prerelease 3.12
   assert_success "3.12.0-rc1"
+}
+
+@test "excludes compact unnumbered prereleases by default and orders them before numbered and final" {
+  create_stub pyenv-install <<!
+echo 3.11.0
+echo 3.12.0a
+echo 3.12.0b
+echo 3.12.0rc
+echo 3.12.0rct
+!
+  run pyenv-latest -k 3
+  assert_success "3.11.0"
+
+  run pyenv-latest -k --prerelease 3
+  assert_success "3.12.0rc"
+
+  run pyenv-latest -k --prerelease 3.12t
+  assert_success "3.12.0rct"
+
+  create_stub pyenv-install <<!
+echo 3.12.0a
+echo 3.12.0b
+echo 3.12.0rc
+echo 3.12.0rc1
+echo 3.12.0
+!
+  run pyenv-latest -k --prerelease 3.12
+  assert_success "3.12.0"
+
+  create_stub pyenv-install <<!
+echo 3.12.0a
+echo 3.12.0a1
+!
+  run pyenv-latest -k --prerelease 3.12
+  assert_success "3.12.0a1"
 }

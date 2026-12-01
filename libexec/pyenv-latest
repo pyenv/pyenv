@@ -65,90 +65,79 @@ IFS=$'\n'
         DEFINITION_CANDIDATES=( $(pyenv-install --list --bare) )
     fi
 
-    # Avoid `grep -q' to prevent SIGPIPE that would fail the check with pipefail
-    # Bash < 4.4 treats empty arrays as unset with -u;
-    # "${v[@]:-}" produces "" for an empty array which is okay
-    # for `printf '%s\n'` as it prints an empty line for zero args anyway
-    if printf '%s\n' "${DEFINITION_CANDIDATES[@]:-}" | grep -xFe "$prefix" >/dev/null; then
-        echo "$prefix"
-        exit $exitcode;
-    fi
-
     suffix=
     if [[ $prefix =~ ^(.*[0-9])t$ ]]; then
         suffix="t"
         prefix="${BASH_REMATCH[1]}"
     fi
 
-    # https://stackoverflow.com/questions/11856054/is-there-an-easy-way-to-pass-a-raw-string-to-grep/63483807#63483807
-    prefix_re="$(sed 's/[^\^]/[&]/g;s/[\^]/\\&/g' <<< "$prefix")"
-    suffix_re="$(sed 's/[^\^]/[&]/g;s/[\^]/\\&/g' <<< "$suffix")"
-    # FIXME: more reliable and readable would probably be to loop over them and transform in pure Bash
-    DEFINITION_CANDIDATES=(\
-      $(printf '%s\n' "${DEFINITION_CANDIDATES[@]:-}" | \
-      grep -Ee "^$prefix_re[-.].*$suffix_re\$" || true))
+    # Filtered in Bash since this runs on every shim call if a prefix is selected
+    prerelease_re='([0-9](a|b|rc)[0-9]*|-(alpha|beta|a|b|rc)[0-9]*)t?$'
+    freethreaded_re='([0-9](a|b|rc)?|-(alpha|beta|a|b|rc))t$'
+    matches=()
+    # For up to well over 1000 entries, loop is faster than `grep'
+    # Bash < 4.4 treats empty arrays as unset with -u
+    for candidate in "${DEFINITION_CANDIDATES[@]:-}"; do
+        if [[ $candidate == "$prefix$suffix" ]]; then
+            echo "$candidate"
+            exit $exitcode;
+        fi
+        [[ $candidate == "$prefix"[-.]*"$suffix" ]] || continue
+        # A few ms faster than incorporating them into the regex
+        [[ $candidate == *-dev || $candidate == *-src || $candidate == *-latest ]] && continue
+        [[ -z $PRERELEASE && $candidate =~ $prerelease_re ]] && continue
+        [[ -z $suffix && $candidate == *t && $candidate =~ $freethreaded_re ]] && continue
+        matches+=("$candidate")
+    done
 
-    sed_args=(-E -e '/-dev$/d' -e '/-src$/d' -e '/-latest$/d')
-    if [[ -z $PRERELEASE ]]; then
-        sed_args+=(-e '/(a|b|rc)[0-9]+t?$/d' -e '/-(alpha|beta|rc)[0-9]*t?$/d')
+    if [[ ${#matches[@]} -gt 1 ]]; then
+        # Compose a sorting key, followed by | and original value.
+        # Normalize to 6 dot-separated base fields plus prerelease stage and number:
+        # alpha/a=1, beta/b=2, rc=3, final=4.
+        matches=(\
+            $(printf '%s\n' "${matches[@]}" \
+              | awk \
+                '{
+                   if ($0 == "") next;
+                   orig = $0;
+                   s = $0;
+                   if (match(s, /([0-9](a|b|rc)?|-(alpha|beta|a|b|rc))t$/)) {
+                     s = substr(s, 1, length(s) - 1);
+                   }
+                   stage = 4;
+                   pre_num = 0;
+                   if (match(s, /-(alpha|beta|rc)[0-9]*$/)) {
+                     pre = substr(s, RSTART + 1, RLENGTH - 1);
+                     s = substr(s, 1, RSTART - 1);
+                     if (pre ~ /^alpha/) { stage = 1; pre_num = (length(pre) > 5 ? substr(pre, 6) + 0 : 0); }
+                     else if (pre ~ /^beta/) { stage = 2; pre_num = (length(pre) > 4 ? substr(pre, 5) + 0 : 0); }
+                     else { stage = 3; pre_num = (length(pre) > 2 ? substr(pre, 3) + 0 : 0); }
+                   } else if (match(s, /([0-9]|-)(a|b|rc)[0-9]*$/)) {
+                     pre = substr(s, RSTART + 1, RLENGTH - 1);
+                     if (substr(s, RSTART, 1) == "-") {
+                       s = substr(s, 1, RSTART - 1);
+                     } else {
+                       s = substr(s, 1, RSTART);
+                     }
+                     if (pre ~ /^a/) { stage = 1; pre_num = (length(pre) > 1 ? substr(pre, 2) + 0 : 0); }
+                     else if (pre ~ /^b/) { stage = 2; pre_num = (length(pre) > 1 ? substr(pre, 2) + 0 : 0); }
+                     else { stage = 3; pre_num = (length(pre) > 2 ? substr(pre, 3) + 0 : 0); }
+                   }
+                   if (match(s, /^[[:alnum:].]+-/)) {
+                     s = substr(s, 1, RLENGTH - 1) "." (RLENGTH < length(s) ? substr(s, RLENGTH + 1) : "");
+                   }
+                   n = split(s, parts, ".");
+                   out = parts[1];
+                   for (i = 2; i <= 6; i++) {
+                     out = out "." (i <= n ? parts[i] : "0");
+                   }
+                   print out "." stage "." pre_num ".|" orig;
+                 }' \
+              | sort -t. -k1,1r -k 2,2nr -k 3,3nr -k4,4nr -k5,5nr -k6,6nr -k7,7nr -k8,8nr \
+              | cut -f2 -d $'|' \
+            || true))
     fi
-    if [[ -z $suffix ]]; then
-        sed_args+=(-e '/([0-9]|-(alpha|beta|rc))t$/d')
-    fi
-
-    DEFINITION_CANDIDATES=(\
-        $(printf '%s\n' "${DEFINITION_CANDIDATES[@]:-}" | \
-          sed "${sed_args[@]}"
-        ));
-
-    # Compose a sorting key, followed by | and original value.
-    # Normalize to 6 dot-separated base fields plus prerelease stage and number:
-    # alpha/a=1, beta/b=2, rc=3, final=4.
-    DEFINITION_CANDIDATES=(\
-        $(printf '%s\n' "${DEFINITION_CANDIDATES[@]:-}" | \
-          awk \
-            '{
-               if ($0 == "") next;
-               orig = $0;
-               s = $0;
-               if (match(s, /([0-9]|-(alpha|beta|rc))t$/)) {
-                 s = substr(s, 1, length(s) - 1);
-               }
-               stage = 4;
-               pre_num = 0;
-               if (match(s, /-(alpha|beta|rc)[0-9]*$/)) {
-                 pre = substr(s, RSTART + 1, RLENGTH - 1);
-                 s = substr(s, 1, RSTART - 1);
-                 if (pre ~ /^alpha/) { stage = 1; pre_num = (length(pre) > 5 ? substr(pre, 6) + 0 : 0); }
-                 else if (pre ~ /^beta/) { stage = 2; pre_num = (length(pre) > 4 ? substr(pre, 5) + 0 : 0); }
-                 else { stage = 3; pre_num = (length(pre) > 2 ? substr(pre, 3) + 0 : 0); }
-               } else if (match(s, /([0-9]|-)(a|b|rc)[0-9]+$/)) {
-                 pre = substr(s, RSTART + 1, RLENGTH - 1);
-                 if (substr(s, RSTART, 1) == "-") {
-                   s = substr(s, 1, RSTART - 1);
-                 } else {
-                   s = substr(s, 1, RSTART);
-                 }
-                 if (pre ~ /^a/) { stage = 1; pre_num = substr(pre, 2) + 0; }
-                 else if (pre ~ /^b/) { stage = 2; pre_num = substr(pre, 2) + 0; }
-                 else { stage = 3; pre_num = substr(pre, 3) + 0; }
-               }
-               if (match(s, /^[[:alnum:].]+-/)) {
-                 s = substr(s, 1, RLENGTH - 1) "." (RLENGTH < length(s) ? substr(s, RLENGTH + 1) : "");
-               }
-               n = split(s, parts, ".");
-               out = parts[1];
-               for (i = 2; i <= 6; i++) {
-                 out = out "." (i <= n ? parts[i] : "0");
-               }
-               print out "." stage "." pre_num ".|" orig;
-             }'))
-    DEFINITION_CANDIDATES=(\
-        $(printf '%s\n' "${DEFINITION_CANDIDATES[@]:-}" \
-          | sort -t. -k1,1r -k 2,2nr -k 3,3nr -k4,4nr -k5,5nr -k6,6nr -k7,7nr -k8,8nr \
-          | cut -f2 -d $'|' \
-        || true))
-    DEFINITION="${DEFINITION_CANDIDATES[0]:-}"
+    DEFINITION="${matches[0]:-}"
 
     if [[ -n $DEFINITION ]]; then
         echo "$DEFINITION"
