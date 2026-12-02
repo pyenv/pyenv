@@ -209,4 +209,3 @@ OUT
   assert_failure "pyenv: \`--unset' does not accept arguments"
   assert [ -e .python-version ]
 }
-
