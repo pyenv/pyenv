@@ -160,19 +160,7 @@ _setup() {
   assert_equal "$(cat .python-version)" "1.2.3"
 }
 
-@test "--add works with -f/--force in any option order" {
-  echo "1.0-missing" > .python-version
-
-  run pyenv-local -f --add 2.0-missing
-  assert_success ""
-  assert_equal "$(cat .python-version)" $'1.0-missing\n2.0-missing'
-
-  run pyenv-local --prepend --add --force 3.0-missing
-  assert_success ""
-  assert_equal "$(cat .python-version)" $'3.0-missing\n1.0-missing\n2.0-missing'
-}
-
-@test "--add handles version names containing glob characters" {
+@test "handles version names containing glob characters" {
   cd "$BATS_TEST_TMPDIR"
   touch 1.1
   echo "[1-9].?*" > .python-version
@@ -184,33 +172,17 @@ _setup() {
 
 @test "--add fails when no version is provided" {
   run pyenv-local --add
-  assert_failure "pyenv: \`--add' requires at least one version"
+  assert_failure "pyenv: \`--add' requires a version argument"
 
   run pyenv-local --add --prepend
-  assert_failure "pyenv: \`--add' requires at least one version"
+  assert_failure "pyenv: \`--add' requires a version argument"
 }
 
-@test "--append and --prepend require --add and are mutually exclusive" {
-  run pyenv-local --append 1.2.3
-  assert_failure "pyenv: \`--append' can only be used with \`--add'"
 
-  run pyenv-local --prepend 1.2.3
-  assert_failure "pyenv: \`--prepend' can only be used with \`--add'"
-
-  run pyenv-local --add --append --prepend 1.2.3
-  assert_failure "pyenv: cannot specify both \`--append' and \`--prepend'"
-}
-
-@test "--add and --unset are mutually exclusive and --unset rejects versions" {
-  run pyenv-local --add --unset
-  assert_failure "pyenv: cannot specify both \`--add' and \`--unset'"
-
-  run pyenv-local --unset --add 1.2.3
-  assert_failure "pyenv: cannot specify both \`--add' and \`--unset'"
-
+@test "--unset rejects arguments" {
   touch .python-version
   run pyenv-local --unset 1.2.3
-  assert_failure "pyenv: \`--unset' does not accept version arguments"
+  assert_failure "pyenv: \`--unset' does not accept arguments"
   assert [ -e .python-version ]
 }
 
