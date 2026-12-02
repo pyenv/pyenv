@@ -90,7 +90,7 @@ if [[ $mode == "unset" ]]; then
 fi
 
 if [[ $mode == "set" ]] && ! ((${#versions[@]})); then
-    echo "pyenv: \`--add' requires a version argument" >&2
+    echo "pyenv: \`--add'/\`--append'/\`--prepend' requires a version argument" >&2
     exit 1
 fi
 

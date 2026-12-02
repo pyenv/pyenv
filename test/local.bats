@@ -182,7 +182,7 @@ _setup() {
 
 @test "--add fails when no version is provided" {
   run pyenv-local --add
-  assert_failure "pyenv: \`--add' requires a version argument"
+  assert_failure "pyenv: \`--add'/\`--append'/\`--prepend' requires a version argument"
 
   run pyenv-local --add --prepend
   assert_failure "pyenv: \`--add' requires a version argument"
