@@ -81,6 +81,25 @@ To see a list of all available Python versions, run `pyenv install --list`. You
 may also tab-complete available Python versions if your pyenv installation is
 properly configured.
 
+### Installing a free-threaded CPython build
+
+For CPython versions that offer a free-threaded build, select the definition
+with the `t` suffix, for example `pyenv install 3.14.10t`. Use
+`pyenv install --list` to see the available definitions.
+
+The suffix in the Pyenv version selects the build. In a free-threaded
+installation, both `python3.14` and `python3.14t`, if present, run the
+free-threaded build. The unsuffixed executable in that installation is not
+a separate standard build. To install the standard build alongside it,
+use the definition without the suffix, for example `pyenv install 3.14.10`.
+
+To check which build an interpreter is running, use:
+
+    python -c 'import sysconfig; print(sysconfig.get_config_var("Py_GIL_DISABLED"))'
+
+A value of `1` identifies a free-threaded build. This checks the build,
+not whether the GIL is currently enabled at runtime.
+
 ### Using `python-build` standalone
 
 If you have installed python-build as a standalone program, you can use the
