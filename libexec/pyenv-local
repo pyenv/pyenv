@@ -118,7 +118,8 @@ fi
 
 case $set_mode in
   overwrite)
-    combined=(${versions[@]+"${versions[@]}"})
+    # should always be non-empty, otherwise it'd be in print mode
+    combined=("${versions[@]}")
     ;;
   append)
     combined=(${existing[@]+"${existing[@]}"} "${versions[@]}")
