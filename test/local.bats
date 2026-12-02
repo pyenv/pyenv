@@ -158,7 +158,17 @@ _setup() {
   run pyenv-local --add 9.9.9
   assert_failure "pyenv: version \`9.9.9' not installed"
   assert_equal "$(cat .python-version)" "1.2.3"
+
 }
+
+@test "--add sets nonexistent versions from file and argument with --force" {
+  echo "1.2.3" > .python-version
+
+  run pyenv-local --add --force 9.9.9
+  assert_success ""
+  assert_equal "$(cat .python-version)" $'1.2.3\n9.9.9'
+}
+
 
 @test "handles version names containing glob characters" {
   cd "$BATS_TEST_TMPDIR"
