@@ -92,7 +92,8 @@ or, if you prefer 3.3.3 over 2.7.6,
 
 
 You can also add version(s) to an existing set by using `--add`,
-either appending (the default) or prepending. Specifying "`--add`" is optional, it effectively serves as a shorter alias to `--append`:
+either appending (the default) or prepending. Specifying "`--add`" with `--append`/`--prepend` is optional,
+it effectively serves as a shorter alias to `--append`:
 
     $ pyenv local --add 3.12.0
     $ pyenv local --add --append 3.12.0
