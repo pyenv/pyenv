@@ -7,6 +7,20 @@ _setup() {
   cd "${PYENV_TEST_DIR}/myproject"
 }
 
+@test "completions" {
+  mkdir -p "${PYENV_ROOT}/versions/1.2.3"
+  run pyenv-local --complete
+  assert_success
+  assert_output <<OUT
+--add
+--append
+--prepend
+--unset
+system
+1.2.3
+OUT
+}
+
 @test "no version" {
   assert [ ! -e "${PWD}/.python-version" ]
   run pyenv-local
@@ -185,7 +199,7 @@ _setup() {
   assert_failure "pyenv: \`--add'/\`--append'/\`--prepend' requires a version argument"
 
   run pyenv-local --add --prepend
-  assert_failure "pyenv: \`--add' requires a version argument"
+  assert_failure "pyenv: \`--add'/\`--append'/\`--prepend' requires a version argument"
 }
 
 
@@ -196,16 +210,3 @@ _setup() {
   assert [ -e .python-version ]
 }
 
-@test "completions include --add, --append, --prepend, --unset" {
-  mkdir -p "${PYENV_ROOT}/versions/1.2.3"
-  run pyenv-local --complete
-  assert_success
-  assert_output <<OUT
---add
---append
---prepend
---unset
-system
-1.2.3
-OUT
-}
