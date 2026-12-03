@@ -91,6 +91,17 @@ or, if you prefer 3.3.3 over 2.7.6,
     Python 3.3.3
 
 
+You can also add version(s) to an existing set by using `--add`,
+either appending (the default) or prepending. Specifying "`--add`" with `--append`/`--prepend` is optional,
+it effectively serves as a shorter alias to `--append`:
+
+    $ pyenv local --add 3.12.0
+    $ pyenv local --add --append 3.12.0
+    $ pyenv local --prepend 3.13.0
+
+Note that when the local version is set by a `.python-version` up the directory tree,
+`--add` reads the existing set from there -- but writes the combined result to `.python-version` in the current directory.
+
 You can use the `-f/--force` flag to force setting versions even if some aren't installed.
 This is mainly useful in special cases like provisioning scripts.
 
