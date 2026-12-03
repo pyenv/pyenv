@@ -395,6 +395,29 @@ OUT
   rmdir "${PYENV_ROOT}/versions/3.10.4"
 }
 
+@test "pyenv-uninstall refuses a version name with a trailing slash" {
+  mkdir -p "${PYENV_ROOT}/versions/3.10.3"
+  mkdir -p "${PYENV_ROOT}/versions/3.10.4"
+
+  run pyenv-uninstall -f 3.10.4 3.10.3/
+
+  assert_failure
+  assert_output "pyenv: invalid version name \`3.10.3/'"
+  assert [ -d "${PYENV_ROOT}/versions/3.10.3" ]
+  assert [ -d "${PYENV_ROOT}/versions/3.10.4" ]
+}
+
+@test "pyenv-uninstall refuses names that point to the versions directory or above" {
+  mkdir -p "${PYENV_ROOT}/versions/3.10.3"
+
+  for name in / // . .. 3.10.3/. 3.10.3/..; do
+    run pyenv-uninstall -f "$name"
+    assert_failure
+    assert_output "pyenv: invalid version name \`$name'"
+  done
+  assert [ -d "${PYENV_ROOT}/versions/3.10.3" ]
+}
+
 @test "show help for pyenv-uninstall" {
   stub pyenv-help 'uninstall : true'
 

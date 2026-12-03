@@ -44,6 +44,14 @@ for version in "${versions[@]}"; do
     usage 1 >&2
     ;;
   esac
+  # The version name is the part after the last slash. If that is empty, `.' or `..',
+  # the path to remove would be the `versions' directory itself or its parent.
+  case "${version##*/}" in
+  "" | . | .. )
+    echo "pyenv: invalid version name \`$version'" >&2
+    exit 1
+    ;;
+  esac
 done
 
 declare -a before_hooks after_hooks
