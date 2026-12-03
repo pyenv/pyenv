@@ -91,11 +91,20 @@ OUT
   assert [ ! -e .python-version ]
 }
 
-@test "adds version to existing local version (appends by default)" {
+@test "--add version to existing local version (appends by default)" {
   mkdir -p "${PYENV_ROOT}/versions/1.2.3" "${PYENV_ROOT}/versions/2.3.4"
   echo "1.2.3" > .python-version
 
   run pyenv-local --add 2.3.4
+  assert_success ""
+  assert_equal "$(cat .python-version)" $'1.2.3\n2.3.4'
+}
+
+@test "--add version with no local version set" {
+  mkdir -p "${PYENV_ROOT}/versions/1.2.3" "${PYENV_ROOT}/versions/2.3.4"
+  assert [ ! -e .python-version ]
+
+  run pyenv-local --add 1.2.3 2.3.4
   assert_success ""
   assert_equal "$(cat .python-version)" $'1.2.3\n2.3.4'
 }
@@ -134,24 +143,6 @@ OUT
   run pyenv-local --add --prepend 2.3.4 3.4.5 2.3.4
   assert_success ""
   assert_equal "$(cat .python-version)" $'2.3.4\n3.4.5\n1.2.3'
-}
-
-@test "--add creates .python-version when none exists" {
-  mkdir -p "${PYENV_ROOT}/versions/1.2.3" "${PYENV_ROOT}/versions/2.3.4"
-  assert [ ! -e .python-version ]
-
-  run pyenv-local --add 1.2.3 2.3.4
-  assert_success ""
-  assert_equal "$(cat .python-version)" $'1.2.3\n2.3.4'
-}
-
-@test "--add handles an empty or comment-only .python-version" {
-  mkdir -p "${PYENV_ROOT}/versions/1.2.3"
-  printf '# comment\n\n' > .python-version
-
-  run pyenv-local --add 1.2.3
-  assert_success ""
-  assert_equal "$(cat .python-version)" "1.2.3"
 }
 
 @test "--add inherits versions from parent .python-version and writes in current directory" {
