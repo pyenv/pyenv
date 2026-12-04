@@ -1784,11 +1784,11 @@ OUT
   run_inline_definition <<'DEF'
 assert_parsed() {
   local input="$1"
-  shift
-  parse_flags "$input"
-  printf 'count=%d\n' "${#PARSED_FLAGS[@]}"
+  local -a parsed=()
+  parse_flags parsed "$input"
+  printf 'count=%d\n' "${#parsed[@]}"
   local item
-  for item in ${PARSED_FLAGS[@]+"${PARSED_FLAGS[@]}"}; do
+  for item in ${parsed[@]+"${parsed[@]}"}; do
     printf '[%s]\n' "$item"
   done
 }
@@ -1831,16 +1831,17 @@ OUT
 
   run_inline_definition <<DEF
 cd "$BATS_TEST_TMPDIR"
-parse_flags '--a="\$(touch $marker)" --b="\`touch $marker\`" --c=*.txt --d=*'
-printf '%s\n' "\${PARSED_FLAGS[@]}"
+parsed=()
+parse_flags parsed '--a="\$(touch $marker)" --b="\`touch $marker\`" --c=*.txt --d=*'
+printf '%s\n' "\${parsed[@]}"
 # Exercise unquoted fast path (no quotes/backslashes) with extglob, set -f, and custom IFS
 IFS=:
-parse_flags '--e=\$(>$marker) --f=\`>$marker\` *.txt +(file1.txt)'
-printf '%s\n' "\${PARSED_FLAGS[@]}"
+parse_flags parsed '--e=\$(>$marker) --f=\`>$marker\` *.txt +(file1.txt)'
+printf '%s\n' "\${parsed[@]}"
 [ "\$IFS" = ":" ]
 case "\$-" in *f* ) exit 1 ;; esac
 set -f
-parse_flags "--keep-noglob *"
+parse_flags parsed "--keep-noglob *"
 case "\$-" in *f* ) ;; * ) exit 1 ;; esac
 set +f
 DEF
@@ -1860,36 +1861,62 @@ OUT
 
 @test "parse_flags rejects unmatched quotes" {
   run_inline_definition <<'DEF'
-parse_flags "--foo 'unterminated"
+parsed=()
+parse_flags parsed "--foo 'unterminated"
 DEF
   assert_failure
   assert_output_contains "unmatched quote"
 
   run_inline_definition <<'DEF'
-parse_flags '--foo "unterminated'
+parsed=()
+parse_flags parsed '--foo "unterminated'
 DEF
   assert_failure
   assert_output_contains "unmatched quote"
 }
 
+@test "parse_flags -a and flags_match handle appending, empty arrays, and multiple patterns" {
+  run_inline_definition <<'DEF'
+empty=()
+! flags_match empty '--enable-shared' '--enable-shared=*'
+
+acc=(--first)
+parse_flags -a acc ""
+parse_flags -a acc "--opt='a b' --enable-shared=yes"
+[ "${#acc[@]}" -eq 3 ]
+[ "${acc[0]}" = "--first" ]
+[ "${acc[1]}" = "--opt=a b" ]
+[ "${acc[2]}" = "--enable-shared=yes" ]
+
+flags_match acc '--enable-framework' '--enable-shared=yes'
+! flags_match acc '--enable-framework' '--enable-framework=*'
+
+# Verify parse_flags without -a replaces existing elements
+parse_flags acc "--only"
+[ "${#acc[@]}" -eq 1 ]
+[ "${acc[0]}" = "--only" ]
+DEF
+  assert_success
+}
+
 @test "quote_flag and parse_flags round-trip special characters" {
   run_inline_definition <<'DEF'
 input="it's a \"quoted\" \\ \$path with spaces *"
-quote_flag "$input"
-parse_flags "$QUOTED_FLAG"
-[ "${#PARSED_FLAGS[@]}" -eq 1 ]
-[ "${PARSED_FLAGS[0]}" = "$input" ]
-quote_flag ""
-parse_flags "$QUOTED_FLAG"
-[ "${#PARSED_FLAGS[@]}" -eq 1 ]
-[ "${PARSED_FLAGS[0]}" = "" ]
-quote_flag "-I/opt/josé/include"
-[ "$QUOTED_FLAG" = "-I/opt/josé/include" ]
-quote_flag "-I/opt/josé/my include"
-[ "$QUOTED_FLAG" = "'-I/opt/josé/my include'" ]
-parse_flags "$QUOTED_FLAG"
-[ "${#PARSED_FLAGS[@]}" -eq 1 ]
-[ "${PARSED_FLAGS[0]}" = "-I/opt/josé/my include" ]
+quote_flag quoted "$input"
+parse_flags parsed "$quoted"
+[ "${#parsed[@]}" -eq 1 ]
+[ "${parsed[0]}" = "$input" ]
+quote_flag quoted ""
+parse_flags parsed "$quoted"
+[ "${#parsed[@]}" -eq 1 ]
+[ "${parsed[0]}" = "" ]
+quote_flag quoted "-I/opt/josé/include"
+[ "$quoted" = "-I/opt/josé/include" ]
+quote_flag quoted "-I/opt/josé/my include"
+[ "$quoted" = "'-I/opt/josé/my include'" ]
+parse_flags parsed "$quoted"
+[ "${#parsed[@]}" -eq 1 ]
+[ "${parsed[0]}" = "-I/opt/josé/my include" ]
 DEF
   assert_success
 }

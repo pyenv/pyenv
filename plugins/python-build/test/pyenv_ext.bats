@@ -394,9 +394,9 @@ EOS
   PYTHON_CONFIGURE_OPTS="--enable-framework='/my path/Frameworks' --with-tcltk-libs='-L/a b/lib -ltcl8.6 -ltk8.6' --with-lto" \
     TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'OUT'
 echo "PYTHON_CONFIGURE_OPTS_ARRAY=(${PYTHON_CONFIGURE_OPTS_ARRAY[@]})"
-parse_flags "$PYTHON_CONFIGURE_OPTS"
-printf 'remaining(%d)\n' "${#PARSED_FLAGS[@]}"
-for a in "${PARSED_FLAGS[@]}"; do printf '[%s]\n' "$a"; done
+parse_flags remaining "$PYTHON_CONFIGURE_OPTS"
+printf 'remaining(%d)\n' "${#remaining[@]}"
+for a in "${remaining[@]}"; do printf '[%s]\n' "$a"; done
 OUT
   assert_success
   assert_output <<EOS
@@ -414,9 +414,9 @@ EOS
   CONFIGURE_OPTS="--enable-universalsdk='/Library/My SDKs/MacOSX.sdk' --with-universal-archs='universal2' --with-lto" \
     TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'OUT'
 echo "PYTHON_CONFIGURE_OPTS_ARRAY=(${PYTHON_CONFIGURE_OPTS_ARRAY[@]})"
-parse_flags "$CONFIGURE_OPTS"
-printf 'remaining(%d)\n' "${#PARSED_FLAGS[@]}"
-for a in "${PARSED_FLAGS[@]}"; do printf '[%s]\n' "$a"; done
+parse_flags remaining "$CONFIGURE_OPTS"
+printf 'remaining(%d)\n' "${#remaining[@]}"
+for a in "${remaining[@]}"; do printf '[%s]\n' "$a"; done
 OUT
   assert_success
   assert_output <<EOS
