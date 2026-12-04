@@ -77,6 +77,15 @@ requires-python = ">=3.10"
   assert_success ">=3.10"
 }
 
+@test "reads from a quoted project table name" {
+  cat > pyproject.toml <<!
+["project"]
+requires-python = ">=3.10"
+!
+  run pyenv-requires-python-read pyproject.toml
+  assert_success ">=3.10"
+}
+
 @test "skips a UTF-8 byte order mark" {
   printf '\xef\xbb\xbf%s\n%s\n' '[project]' 'requires-python = ">=3.12"' > pyproject.toml
   run pyenv-requires-python-read pyproject.toml

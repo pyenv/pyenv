@@ -30,7 +30,8 @@ while IFS= read -r line || [ -n "$line" ]; do
     first=
   fi
   if [[ $line =~ $re_header ]]; then
-    if [[ ${BASH_REMATCH[1]} == "[" && ${BASH_REMATCH[2]} == "project" ]]; then
+    table="${BASH_REMATCH[2]}"
+    if [[ ${BASH_REMATCH[1]} == "[" && ( $table == project || $table == '"project"' || $table == "'project'" ) ]]; then
       in_project=1
     else
       in_project=

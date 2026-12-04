@@ -64,8 +64,13 @@ pyenv: no \`requires-python' found in \`${PYENV_TEST_DIR}/myproject/pyproject.to
 }
 
 @test "uses the nearest pyproject.toml in a parent directory" {
-  write_pyproject "==3.11.*"
+  write_pyproject "==3.10.*"
   mkdir -p sub/dir
+  cat > sub/pyproject.toml <<!
+[project]
+name = "nested"
+requires-python = "==3.11.*"
+!
   cd sub/dir
   stub_installed 3.10.4 3.11.2 3.12.1
   run pyenv-requires-python
@@ -92,6 +97,13 @@ pyenv: no \`requires-python' found in \`${PYENV_TEST_DIR}/myproject/pyproject.to
 3.10.4
 3.12.1
 !
+}
+
+@test "skips versions with more than three release segments" {
+  write_pyproject ">=3.12"
+  stub_installed 3.12.1 3.12.1.1
+  run pyenv-requires-python
+  assert_success "3.12.1"
 }
 
 @test "pads missing release segments with zeros" {

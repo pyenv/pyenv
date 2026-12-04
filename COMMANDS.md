@@ -413,7 +413,7 @@ of the nearest `pyproject.toml` (in the current directory or its parents), newes
 
     $ pyenv install $(pyenv requires-python --known | tail -n1)
 
-Only a one-line `requires-python = "..."` entry is read.
+Only a one-line `requires-python = "..."` or `requires-python = '...'` entry is read.
 Supported operators are `==`, `!=`, `<`, `<=`, `>`, `>=`, `~=`, and `.*` with `==` and `!=`.
 Only plain CPython versions such as `3.12.4` are listed; prereleases are listed only if the specifier names one.
 

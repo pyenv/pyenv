@@ -8,7 +8,7 @@
 #
 #   -k/--known      List matching versions known to `pyenv install' instead
 #
-# Only a one-line `requires-python = "..."' entry is read.
+# Only a one-line `requires-python = "..."' (or '...') entry is read.
 # Supported operators: ==, !=, <, <=, >, >=, ~=, and `.*' with == and !=.
 # Only plain CPython versions such as 3.12.4 are listed.
 # Prereleases are listed only if the specifier names one.
@@ -198,10 +198,11 @@ satisfies() {
   return 0
 }
 
+# CPython versions have two or three release segments
 if [[ -n $allow_pre ]]; then
-  re_candidate='^[0-9]+\.[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?$'
+  re_candidate='^[0-9]+\.[0-9]+(\.[0-9]+)?((a|b|rc)[0-9]+)?$'
 else
-  re_candidate='^[0-9]+\.[0-9]+(\.[0-9]+)*$'
+  re_candidate='^[0-9]+\.[0-9]+(\.[0-9]+)?$'
 fi
 
 set -f
@@ -219,9 +220,8 @@ for candidate in ${candidates[@]+"${candidates[@]}"}; do
   if [[ ! $candidate =~ $re_candidate ]]; then continue; fi
   if ! satisfies "$candidate"; then continue; fi
   parse_version "$candidate"
-  printf -v key '%05d.%05d.%05d.%05d.%d.%05d' \
-    "$(( 10#${_rel[0]:-0} ))" "$(( 10#${_rel[1]:-0} ))" \
-    "$(( 10#${_rel[2]:-0} ))" "$(( 10#${_rel[3]:-0} ))" \
+  printf -v key '%018d.%018d.%018d.%d.%018d' \
+    "$(( 10#${_rel[0]} ))" "$(( 10#${_rel[1]} ))" "$(( 10#${_rel[2]:-0} ))" \
     "$_pre_kind" "$(( 10#$_pre_num ))"
   keyed+=("$key $candidate")
 done
