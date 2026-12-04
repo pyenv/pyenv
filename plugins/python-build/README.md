@@ -100,9 +100,9 @@ with the `t` suffix to the corresponding latest free-threaded version:
     3.15.2t
 
 In a free-threaded installation, both `python3.14` and `python3.14t` executables
-are the free-threaded build, there's no regular interpreter.
+are the free-threaded build; there's no regular interpreter.
 
-To check which build type your are running, use:
+To check which build type you are running, use:
 
     python -c 'import sysconfig; print(sysconfig.get_config_var("Py_GIL_DISABLED"))'
 
