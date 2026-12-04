@@ -2,7 +2,7 @@
 #
 # Summary: Install a Python version using python-build
 #
-# Usage: pyenv install [-f] [-kvp] [--prerelease] <version>[:<alias>]...
+# Usage: pyenv install [-f] [-kvp] [--pre|--prerelease] <version>[:<alias>]...
 #        pyenv install [-f] [-kvp] <definition-file>[:<alias>]
 #        pyenv install -l|--list [--bare]
 #        pyenv install --version
@@ -10,7 +10,7 @@
 #   -l/--list          List all available versions
 #   -f/--force         Install even if the version appears to be installed already
 #   -s/--skip-existing Skip if the version appears to be installed already
-#   --prerelease       Include prereleases when resolving version prefixes
+#   --pre/--prerelease Include prereleases when resolving version prefixes
 #
 #   python-build options:
 #
@@ -106,7 +106,7 @@ for option in "${OPTIONS[@]}"; do
   "s" | "skip-existing" )
     SKIP_EXISTING=true
     ;;
-  "prerelease" )
+  "pre" | "prerelease" )
     PRERELEASE="--prerelease"
     ;;
   "k" | "keep" )

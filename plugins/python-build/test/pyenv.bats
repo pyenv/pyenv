@@ -137,6 +137,21 @@ OUT
   unstub pyenv-latest
 }
 
+@test "install --pre forwards --prerelease to pyenv-latest" {
+  stub_python_build_lib
+  stub_python_build_no_latest
+  stub pyenv-latest '-f -k --prerelease 3.16 : echo 3.16.0a2'
+
+  run pyenv-install --pre 3.16
+  assert_success
+  assert_output <<OUT
+python-build 3.16.0a2 ${PYENV_ROOT}/versions/3.16.0a2
+OUT
+
+  unstub python-build
+  unstub pyenv-latest
+}
+
 @test "install --prerelease resolves prerelease prefixes via pyenv-latest" {
   stub_python_build_lib
   stub_python_build_lib '--definitions : printf "%s\n" 3.11.9 3.12-dev 3.12.0a2 3.12.0a10 3.12.0a10t'

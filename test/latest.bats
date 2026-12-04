@@ -231,6 +231,12 @@ echo 3.16t-dev
 
   run pyenv-latest --prerelease -k 3.16
   assert_success "3.16.0a2"
+
+  run pyenv-latest -k --pre 3.16
+  assert_success "3.16.0a2"
+
+  run pyenv-latest --pre -k 3.16
+  assert_success "3.16.0a2"
 }
 
 @test "--prerelease prefers final over prerelease and orders alpha < beta < rc numerically" {
