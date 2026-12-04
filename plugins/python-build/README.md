@@ -81,24 +81,33 @@ To see a list of all available Python versions, run `pyenv install --list`. You
 may also tab-complete available Python versions if your pyenv installation is
 properly configured.
 
-### Installing a free-threaded CPython build
+### Free-threaded CPython builds
 
-For CPython versions that offer a free-threaded build, select the definition
-with the `t` suffix, for example `pyenv install 3.14.10t`. Use
-`pyenv install --list` to see the available definitions.
+Since 3.13, CPython offers two interpreter build types: regular and free-threaded.
+Pyenv offers them separately
+(see [#3015](https://github.com/pyenv/pyenv/issues/3015) for the rationale),
+with free-threaded versions having the "`t`" suffix:
 
-The suffix in the Pyenv version selects the build. In a free-threaded
-installation, both `python3.14` and `python3.14t`, if present, run the
-free-threaded build. The unsuffixed executable in that installation is not
-a separate standard build. To install the standard build alongside it,
-use the definition without the suffix, for example `pyenv install 3.14.10`.
+    pyenv install 3.14.0t
+    
+Automatic prefix resolution takes this into account, resolving values
+with the `t` suffix to the corresponding latest free-threaded version:
 
-To check which build an interpreter is running, use:
+    $ pyenv latest -k 3.14t
+    3.14.10t
+    
+    $ pyenv latest -k 3t
+    3.15.2t
+
+In a free-threaded installation, both `python3.14` and `python3.14t` executables
+are the free-threaded build, there's no regular interpreter.
+
+To check which build type your are running, use:
 
     python -c 'import sysconfig; print(sysconfig.get_config_var("Py_GIL_DISABLED"))'
 
-A value of `1` identifies a free-threaded build. This checks the build,
-not whether the GIL is currently enabled at runtime.
+(see [Identifying free-threaded Python — Python support for free threading — Python 3 documentation](https://docs.python.org/3/howto/free-threading-python.html#identifying-free-threaded-python)
+for details).
 
 ### Using `python-build` standalone
 
