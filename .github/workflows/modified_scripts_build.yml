@@ -1,5 +1,9 @@
 name: modified_scripts
 on: [pull_request]
+
+permissions:
+  contents: read  #  to fetch code (actions/checkout)
+
 jobs:
   discover_modified_scripts:
     runs-on: ubuntu-slim
