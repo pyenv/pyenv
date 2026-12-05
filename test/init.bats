@@ -398,6 +398,15 @@ echo "\$PATH"
   assert_output "${PYENV_ROOT}/shims:${BATS_TEST_DIRNAME}/nonexistent:${OLDPATH//${PYENV_ROOT}\/shims:/}"
 }
 
+@test "preserves literal glob characters in PATH entries" {
+  mkdir -p "$BATS_TEST_TMPDIR/tools[1]" "$BATS_TEST_TMPDIR/tools1" "$BATS_TEST_TMPDIR/tools with spaces"
+  local remaining_path="$BATS_TEST_TMPDIR/tools[1]:$BATS_TEST_TMPDIR/tools with spaces:$PATH"
+  export PATH="$PYENV_ROOT/shims:$remaining_path"
+  run bash -ec 'eval "$(pyenv-init --path --no-rehash bash)"; printf "%s\n" "$PATH"'
+  assert_success
+  assert_output "$PYENV_ROOT/shims:$remaining_path"
+}
+
 @test "removes existing shims from PATH (fish)" {
   command -v fish >/dev/null || skip "-- fish not installed"
   OLDPATH="$PATH"
