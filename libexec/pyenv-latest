@@ -85,8 +85,8 @@ IFS=$'\n'
         matches=(\
             $(printf '%s\n' "${matches[@]}" \
               | awk \
-                '{ key = $0; gsub("-", ".", key); print key "........|" $0; }' \
-              | sort -t. -k1,1r -k 2,2nr -k 3,3nr -k4,4nr -k5,5nr -k6,6nr -k7,7nr -k8,8nr \
+                '{ key = $0; gsub("-", ".", key); print key ".........|" $0; }' \
+              | sort -t. -k1,1r -k 2,2nr -k 3,3nr -k4,4nr -k5,5nr -k6,6nr -k7,7nr -k8,8nr -k9,9nr \
               | cut -f2 -d $'|' \
             || true))
     fi
