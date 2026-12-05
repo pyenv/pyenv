@@ -79,3 +79,30 @@ load test_helper
     PWD=. run pyenv echo PWD
     assert_success "$BATS_TEST_TMPDIR"
 }
+
+@test "default PYENV_DIR avoids redundant cd subshell" {
+  cd "$BATS_TEST_TMPDIR"
+  run bash -c 'unset PYENV_DIR; PYENV_DEBUG=1 pyenv echo PYENV_DIR 2>&1'
+  assert_success
+  assert_line "$BATS_TEST_TMPDIR"
+  local line
+  for line in "${lines[@]}"; do
+    [[ $line != *"(): "* && $line == *"): cd "* ]] && flunk "unexpected top-level cd in trace: $line"
+  done
+  true
+}
+
+@test "normalizes relative and non-canonical PYENV_DIR" {
+  local dir="${BATS_TEST_TMPDIR}/myproject"
+  mkdir -p "$dir"
+  cd "$BATS_TEST_TMPDIR"
+
+  PYENV_DIR="myproject" run pyenv echo PYENV_DIR
+  assert_success "$dir"
+
+  PYENV_DIR="${dir}/" run pyenv echo PYENV_DIR
+  assert_success "$dir"
+
+  PYENV_DIR="${dir}/../myproject" run pyenv echo PYENV_DIR
+  assert_success "$dir"
+}
