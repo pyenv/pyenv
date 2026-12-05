@@ -88,3 +88,34 @@ OUT
 pyenv: version \`[1-9].?*' is not installed (set by PYENV_VERSION environment variable)
 OUT
 }
+
+@test "--complete does not run pyenv-version-name" {
+  create_stub pyenv-version-name "echo unexpected >&2; exit 1"
+  run pyenv-version --complete
+  assert_success "--bare"
+}
+
+@test "invalid option fails without running pyenv-version-name" {
+  create_stub pyenv-version-name "echo unexpected >&2; exit 1"
+  run pyenv-version --invalid
+  assert_failure
+  assert_line 0 "Usage: pyenv version [--bare]"
+  refute_line "unexpected"
+}
+
+@test "computes version origin once for multiple active versions" {
+  create_version "3.10.0"
+  create_version "3.11.0"
+  create_version "3.12.0"
+  create_stub pyenv-version-origin "echo call >> \"${PYENV_TEST_DIR}/origin-calls\"; echo test-origin"
+
+  PYENV_VERSION=3.10.0:3.11.0:3.12.0 run pyenv-version
+  assert_success <<OUT
+3.10.0 (set by test-origin)
+3.11.0 (set by test-origin)
+3.12.0 (set by test-origin)
+OUT
+
+  run cat "${PYENV_TEST_DIR}/origin-calls"
+  assert_success "call"
+}
