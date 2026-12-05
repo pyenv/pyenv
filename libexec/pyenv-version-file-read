@@ -8,11 +8,13 @@ VERSION_FILE="${1:-}"
 function is_version_safe() {
   # As needed, check that the constructed path exists as a child path of PYENV_ROOT/versions
   version="$1"
-  if [[ "$version" == ".." || "$version" == */* ]]; then
+  if [[ "$version" == "." || "$version" == ".." || "$version" == */* ]]; then
     # Sanity check the value of version to prevent malicious path-traversal
     (
-      cd "$PYENV_ROOT/versions/$version" &>/dev/null || exit 1
-      [[ "$PWD" == "$PYENV_ROOT/versions/"* ]]
+      cd -- "$PYENV_ROOT/versions" &>/dev/null || exit 1
+      versions_dir="$PWD"
+      cd -- "$version" &>/dev/null || exit 1
+      [[ "$PWD" == "${versions_dir%/}/"* ]]
     )
     return $?
   else
