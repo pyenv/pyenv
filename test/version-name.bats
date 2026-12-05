@@ -198,3 +198,37 @@ SH
   run pyenv-version-name
   assert_success "3.12.4:2.7.11"
 }
+
+@test "does not leak PYENV_DIR into hooks when unset" {
+  create_hook version-name check-pyenv-dir.bash <<'SH'
+echo "PYENV_DIR=${PYENV_DIR-UNSET}"
+SH
+
+  unset PYENV_DIR
+  run pyenv-version-name
+  assert_success
+  assert_line "PYENV_DIR=UNSET"
+  assert_line "system"
+}
+
+@test "works when invoked via bash with bare script name from libexec" {
+  create_version "3.12.4"
+  cat > ".python-version" <<<"3.12.4"
+
+  run bash -c 'cd "$1" && PYENV_DIR="$2" bash pyenv-version-name' -- "${_PYENV_INSTALL_PREFIX}/libexec" "$PYENV_TEST_DIR"
+  assert_success "3.12.4"
+}
+
+@test "reads many versions from local version file without spawning helpers" {
+  local i expected=""
+  : > ".python-version"
+  for ((i = 1; i <= 100; i++)); do
+    echo "3.12.${i}" >> ".python-version"
+    expected="${expected:+${expected}:}3.12.${i}"
+  done
+  create_stub pyenv-version-file "exit 1"
+  create_stub pyenv-version-file-read "exit 1"
+
+  run pyenv-version-name -f
+  assert_success "$expected"
+}

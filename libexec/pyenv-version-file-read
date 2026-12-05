@@ -16,8 +16,10 @@ function is_version_safe() {
   fi
 }
 
-pyenv_version_file_read() {
-  local version_file="${1:-}"
+_pyenv_version_file_read() {
+  local stream="$1"
+  local version_file="${2:-}"
+  local -a versions=()
   _pyenv_version_file_contents=
   if [ -s "$version_file" ]; then
     # Read the first non-whitespace word from the specified version file.
@@ -35,17 +37,32 @@ pyenv_version_file_read() {
         echo "pyenv: invalid version \`$version' ignored in \`$version_file'" >&2
         continue
       fi
-      _pyenv_version_file_contents="${_pyenv_version_file_contents}${sep}${version}"
+      if [ -n "$stream" ]; then
+        printf "%s%s" "$sep" "$version"
+      else
+        versions+=("$version")
+      fi
       sep=:
     done <"$version_file"
-    [[ $sep ]] && return 0
+    if [[ $sep ]]; then
+      if [ -n "$stream" ]; then
+        echo
+      else
+        IFS=:
+        _pyenv_version_file_contents="${versions[*]}"
+      fi
+      return 0
+    fi
   fi
   return 1
+}
+
+pyenv_version_file_read() {
+  _pyenv_version_file_read "" "${1:-}"
 }
 
 if [[ "${BASH_SOURCE[0]:-}" == "$0" ]]; then
   set -euo pipefail
   [ -n "${PYENV_DEBUG:-}" ] && set -x
-  pyenv_version_file_read "${1:-}"
-  printf '%s\n' "$_pyenv_version_file_contents"
+  _pyenv_version_file_read 1 "${1:-}"
 fi

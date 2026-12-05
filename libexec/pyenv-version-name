@@ -22,8 +22,13 @@ done
 
 
 if [ -z "${PYENV_VERSION:-}" ]; then
-  source "${BASH_SOURCE[0]%/*}/pyenv-version-file"
-  source "${BASH_SOURCE[0]%/*}/pyenv-version-file-read"
+  pyenv_version_name_dir="${BASH_SOURCE[0]%/*}"
+  if [[ "$pyenv_version_name_dir" == "${BASH_SOURCE[0]}" ]]; then
+    pyenv_version_name_dir=.
+  fi
+  source "$pyenv_version_name_dir/pyenv-version-file"
+  source "$pyenv_version_name_dir/pyenv-version-file-read"
+  unset pyenv_version_name_dir
   pyenv_version_file
   PYENV_VERSION_FILE="$_pyenv_version_file"
   pyenv_version_file_read "$PYENV_VERSION_FILE" || true
