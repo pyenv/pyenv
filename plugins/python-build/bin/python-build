@@ -960,14 +960,12 @@ package_option() {
   eval "$variable=( \"\${value[@]}\" )"
 }
 
-# Parse a shell-quoted flag string into a named array variable without invoking
-# external commands or performing parameter/command expansion or globbing.
-# Usage: parse_flags [-a] <dest_array> <str>
-#   -a  append parsed tokens to <dest_array> instead of replacing it.
+# Handling multipart flag envvars with quoting
 #
 # Supported quoting/escaping format:
 #   Follows the POSIX shell quoting subset (single quotes, double quotes with
 #   \", \\, \$, \`, and \<newline> escapes, and unquoted backslash escapes).
+#
 #   Compilers (GCC/Clang) do not read CFLAGS/CPPFLAGS/LDFLAGS directly; these
 #   variables are parsed by downstream build tools:
 #   - GNU/BSD make executes recipes via /bin/sh -c (POSIX shell quoting).
@@ -986,6 +984,11 @@ package_option() {
 #   This pure-Bash parser is portable across Bash 3.2+ on macOS and Linux, has
 #   no subprocess overhead, matches the POSIX shell / shlex.split quoting rules,
 #   and never performs expansion or globbing.
+#
+# Parse a shell-quoted flag string into a named array variable without invoking
+# external commands or performing parameter/command expansion or globbing.
+# Usage: parse_flags [-a] <dest_array> <str>
+#   -a  append parsed tokens to <dest_array> instead of replacing it.
 parse_flags() {
   local _pf_append=0
   if [ "$1" = "-a" ]; then
