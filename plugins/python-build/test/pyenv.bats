@@ -381,6 +381,7 @@ OUT
 --list
 --force
 --skip-existing
+--pre
 --prerelease
 --keep
 --patch
