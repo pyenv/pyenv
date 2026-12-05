@@ -30,25 +30,22 @@ do
     case "$1" in
         -k|--known)
             FROM_KNOWN=1
-            shift
             ;;
         --pre|--prerelease)
             PRERELEASE=1
-            shift
             ;;
         -b|--bypass)
             BYPASS=1
-            shift
             ;;
         -f|--force)
             FORCE=1
             BYPASS=1
-            shift
             ;;
         *)
             break
             ;;
     esac
+    shift
 done
 
 prefix="${1:-}"
