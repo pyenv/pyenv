@@ -1888,7 +1888,7 @@ parse_flags -a acc "--opt='a b' --enable-shared=yes"
 [ "${acc[1]}" = "--opt=a b" ]
 [ "${acc[2]}" = "--enable-shared=yes" ]
 
-flags_match acc '--enable-framework' '--enable-shared=yes'
+flags_match acc '--enable-framework' '--enable-shared=*'
 ! flags_match acc '--enable-framework' '--enable-framework=*'
 
 # Verify parse_flags without -a replaces existing elements
