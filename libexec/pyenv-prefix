@@ -45,7 +45,9 @@ OLDIFS="$IFS"
         exit 1
       fi
     else
-      version="$(pyenv-latest -f "$version")"
+      if [[ -z $version || ! -d ${PYENV_ROOT}/versions/${version} ]]; then
+        version="$(pyenv-latest -f "$version")"
+      fi
       PYENV_PREFIX_PATH="${PYENV_ROOT}/versions/${version}"
     fi
     if [ -d "$PYENV_PREFIX_PATH" ]; then

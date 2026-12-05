@@ -55,3 +55,23 @@ OUT
   PATH="$(path_without python python2 python3)" run pyenv-prefix system
   assert_failure "pyenv: system version not found in PATH"
 }
+
+@test "finds installed versions without running pyenv-latest" {
+  mkdir -p "${PYENV_ROOT}/versions/3.12.4"
+  mkdir -p "${PYENV_ROOT}/versions/3.11.9"
+  mkdir -p "${PYENV_ROOT}/versions/3.12.4/envs/myenv"
+  create_stub pyenv-latest "exit 1"
+
+  PYENV_VERSION="3.12.4" run pyenv-prefix
+  assert_success "${PYENV_ROOT}/versions/3.12.4"
+
+  run pyenv-prefix 3.12.4 3.11.9 3.12.4/envs/myenv
+  assert_success "${PYENV_ROOT}/versions/3.12.4:${PYENV_ROOT}/versions/3.11.9:${PYENV_ROOT}/versions/3.12.4/envs/myenv"
+}
+
+@test "resolves prefix via pyenv-latest when version directory does not exist" {
+  mkdir -p "${PYENV_ROOT}/versions/3.12.4"
+
+  run pyenv-prefix 3.12
+  assert_success "${PYENV_ROOT}/versions/3.12.4"
+}
