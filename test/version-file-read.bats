@@ -116,3 +116,27 @@ OUT
   run pyenv-version-file-read my-version
   assert_failure
 }
+
+@test "streams accepted versions before later lines are processed" {
+  cat > my-version <<'IN'
+3.9.3
+../*
+3.10.0
+IN
+  run pyenv-version-file-read my-version
+  assert_success <<'OUT'
+3.9.3pyenv: invalid version `../*' ignored in `my-version'
+:3.10.0
+OUT
+}
+
+@test "reads many versions from a version file" {
+  local i expected=""
+  : > my-version
+  for ((i = 1; i <= 100; i++)); do
+    echo "3.12.${i}" >> my-version
+    expected="${expected:+${expected}:}3.12.${i}"
+  done
+  run pyenv-version-file-read my-version
+  assert_success "$expected"
+}

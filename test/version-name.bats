@@ -147,3 +147,88 @@ OUT
   assert_success
   assert_output "python-3.12.6"
 }
+
+@test "reads local version file without spawning pyenv-version-file or pyenv-version-file-read" {
+  create_version "3.12.4"
+  cat > ".python-version" <<<"3.12.4"
+  create_stub pyenv-version-file "exit 1"
+  create_stub pyenv-version-file-read "exit 1"
+
+  run pyenv-version-name
+  assert_success "3.12.4"
+}
+
+@test "reads global version file without spawning pyenv-version-file or pyenv-version-file-read" {
+  create_version "3.12.4"
+  mkdir -p "${PYENV_ROOT}"
+  cat > "${PYENV_ROOT}/version" <<<"3.12.4"
+  create_stub pyenv-version-file "exit 1"
+  create_stub pyenv-version-file-read "exit 1"
+
+  run pyenv-version-name
+  assert_success "3.12.4"
+}
+
+@test "exposes PYENV_VERSION_FILE to hooks when reading version from file" {
+  create_version "3.12.4"
+  cat > ".python-version" <<<"3.12.4"
+  create_hook version-name report-file.bash <<'SH'
+echo "FILE=$PYENV_VERSION_FILE"
+SH
+  create_stub pyenv-version-file "exit 1"
+  create_stub pyenv-version-file-read "exit 1"
+
+  run pyenv-version-name
+  assert_success
+  assert_line "FILE=${PYENV_TEST_DIR}/.python-version"
+  assert_line "3.12.4"
+}
+
+@test "handles comments, carriage returns, and empty version file without spawning helpers" {
+  create_version "3.12.4"
+  create_version "2.7.11"
+  create_stub pyenv-version-file "exit 1"
+  create_stub pyenv-version-file-read "exit 1"
+
+  printf '# comment\r\n  \r\n' > ".python-version"
+  run pyenv-version-name
+  assert_success "system"
+
+  printf '# comment\r\n  3.12.4  extra\r\n2.7.11' > ".python-version"
+  run pyenv-version-name
+  assert_success "3.12.4:2.7.11"
+}
+
+@test "does not leak PYENV_DIR into hooks when unset" {
+  create_hook version-name check-pyenv-dir.bash <<'SH'
+echo "PYENV_DIR=${PYENV_DIR-UNSET}"
+SH
+
+  unset PYENV_DIR
+  run pyenv-version-name
+  assert_success
+  assert_line "PYENV_DIR=UNSET"
+  assert_line "system"
+}
+
+@test "works when invoked via bash with bare script name from libexec" {
+  create_version "3.12.4"
+  cat > ".python-version" <<<"3.12.4"
+
+  run bash -c 'cd "$1" && PYENV_DIR="$2" bash pyenv-version-name' -- "${_PYENV_INSTALL_PREFIX}/libexec" "$PYENV_TEST_DIR"
+  assert_success "3.12.4"
+}
+
+@test "reads many versions from local version file without spawning helpers" {
+  local i expected=""
+  : > ".python-version"
+  for ((i = 1; i <= 100; i++)); do
+    echo "3.12.${i}" >> ".python-version"
+    expected="${expected:+${expected}:}3.12.${i}"
+  done
+  create_stub pyenv-version-file "exit 1"
+  create_stub pyenv-version-file-read "exit 1"
+
+  run pyenv-version-name -f
+  assert_success "$expected"
+}

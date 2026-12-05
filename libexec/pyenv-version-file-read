@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
 # Usage: pyenv version-file-read <file>
-set -euo pipefail
-[ -n "${PYENV_DEBUG:-}" ] && set -x
-
-VERSION_FILE="${1:-}"
 
 function is_version_safe() {
   # As needed, check that the constructed path exists as a child path of PYENV_ROOT/versions
-  version="$1"
+  local version="$1"
   if [[ "$version" == ".." || "$version" == */* ]]; then
     # Sanity check the value of version to prevent malicious path-traversal
     (
@@ -20,25 +16,53 @@ function is_version_safe() {
   fi
 }
 
-if [ -s "$VERSION_FILE" ]; then
-  # Read the first non-whitespace word from the specified version file.
-  # Be careful not to load it whole in case there's something crazy in it.
-  IFS="$IFS"$'\r'
-  sep=
-  # `read` always assigns the vars, even when it fails
-  while read -n 1024 -r version _ || [[ $version ]]; do
-    if [[ -z "$version" || "$version" == \#* ]]; then
-      # Skip empty lines and comments
-      continue
-    elif ! is_version_safe "$version"; then
-      # CVE-2022-35861 allowed arbitrary code execution in some contexts and is mitigated by is_version_safe.
-      echo "pyenv: invalid version \`$version' ignored in \`$VERSION_FILE'" >&2
-      continue
+_pyenv_version_file_read() {
+  local stream="$1"
+  local version_file="${2:-}"
+  local -a versions=()
+  _pyenv_version_file_contents=
+  if [ -s "$version_file" ]; then
+    # Read the first non-whitespace word from the specified version file.
+    # Be careful not to load it whole in case there's something crazy in it.
+    local default_ifs=$' \t\n'
+    local IFS="${IFS-$default_ifs}"$'\r'
+    local sep= version=
+    # `read` always assigns the vars, even when it fails
+    while read -n 1024 -r version _ || [[ $version ]]; do
+      if [[ -z "$version" || "$version" == \#* ]]; then
+        # Skip empty lines and comments
+        continue
+      elif ! is_version_safe "$version"; then
+        # CVE-2022-35861 allowed arbitrary code execution in some contexts and is mitigated by is_version_safe.
+        echo "pyenv: invalid version \`$version' ignored in \`$version_file'" >&2
+        continue
+      fi
+      if [ -n "$stream" ]; then
+        printf "%s%s" "$sep" "$version"
+      else
+        versions+=("$version")
+      fi
+      sep=:
+    done <"$version_file"
+    if [[ $sep ]]; then
+      if [ -n "$stream" ]; then
+        echo
+      else
+        IFS=:
+        _pyenv_version_file_contents="${versions[*]}"
+      fi
+      return 0
     fi
-    printf "%s%s" "$sep" "$version"
-    sep=:
-  done <"$VERSION_FILE"
-  [[ $sep ]] && { echo; exit; }
-fi
+  fi
+  return 1
+}
 
-exit 1
+pyenv_version_file_read() {
+  _pyenv_version_file_read "" "${1:-}"
+}
+
+if [[ "${BASH_SOURCE[0]:-}" == "$0" ]]; then
+  set -euo pipefail
+  [ -n "${PYENV_DEBUG:-}" ] && set -x
+  _pyenv_version_file_read 1 "${1:-}"
+fi
