@@ -147,3 +147,54 @@ OUT
   assert_success
   assert_output "python-3.12.6"
 }
+
+@test "reads local version file without spawning pyenv-version-file or pyenv-version-file-read" {
+  create_version "3.12.4"
+  cat > ".python-version" <<<"3.12.4"
+  create_stub pyenv-version-file "exit 1"
+  create_stub pyenv-version-file-read "exit 1"
+
+  run pyenv-version-name
+  assert_success "3.12.4"
+}
+
+@test "reads global version file without spawning pyenv-version-file or pyenv-version-file-read" {
+  create_version "3.12.4"
+  mkdir -p "${PYENV_ROOT}"
+  cat > "${PYENV_ROOT}/version" <<<"3.12.4"
+  create_stub pyenv-version-file "exit 1"
+  create_stub pyenv-version-file-read "exit 1"
+
+  run pyenv-version-name
+  assert_success "3.12.4"
+}
+
+@test "exposes PYENV_VERSION_FILE to hooks when reading version from file" {
+  create_version "3.12.4"
+  cat > ".python-version" <<<"3.12.4"
+  create_hook version-name report-file.bash <<'SH'
+echo "FILE=$PYENV_VERSION_FILE"
+SH
+  create_stub pyenv-version-file "exit 1"
+  create_stub pyenv-version-file-read "exit 1"
+
+  run pyenv-version-name
+  assert_success
+  assert_line "FILE=${PYENV_TEST_DIR}/.python-version"
+  assert_line "3.12.4"
+}
+
+@test "handles comments, carriage returns, and empty version file without spawning helpers" {
+  create_version "3.12.4"
+  create_version "2.7.11"
+  create_stub pyenv-version-file "exit 1"
+  create_stub pyenv-version-file-read "exit 1"
+
+  printf '# comment\r\n  \r\n' > ".python-version"
+  run pyenv-version-name
+  assert_success "system"
+
+  printf '# comment\r\n  3.12.4  extra\r\n2.7.11' > ".python-version"
+  run pyenv-version-name
+  assert_success "3.12.4:2.7.11"
+}
