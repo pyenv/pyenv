@@ -2,10 +2,15 @@
 
 load test_helper
 
+create_versions() {
+  local version
+  for version; do
+    mkdir -p "${PYENV_ROOT}/versions/${version}"
+  done
+}
+
 @test "read from installed" {
-  create_stub pyenv-versions <<!
-echo 4.5.6
-!
+  create_versions 4.5.6
   run pyenv-latest 4
   assert_success
   assert_output <<!
@@ -35,10 +40,7 @@ echo 4.5.6
 }
 
 @test "installed version not found" {
-  create_stub pyenv-versions <<!
-echo 3.5.6
-echo 3.10.8
-!
+  create_versions 3.5.6 3.10.8
   run pyenv-latest 3.8
   assert_failure
   assert_output <<!
@@ -66,10 +68,7 @@ pyenv: no known versions match the prefix \`3.8'
 }
 
 @test "complete name resolves to itself" {
-  create_stub pyenv-versions <<!
-echo foo
-echo foo.bar
-!
+  create_versions foo foo.bar
 
 run pyenv-latest foo
 assert_success
@@ -80,12 +79,7 @@ foo
 }
 
 @test "sort CPython" {
-  create_stub pyenv-versions <<!
-echo 2.7.18
-echo 3.5.6
-echo 3.10.8
-echo 3.10.6
-!
+  create_versions 2.7.18 3.5.6 3.10.8 3.10.6
   run pyenv-latest 3
   assert_success
   assert_output <<!
@@ -108,27 +102,13 @@ pypy2.7-8.0.1
 !
 }
 
-create_prereleases_stub() {
-  create_stub pyenv-versions <<!
-[[ " \$* " == *" --skip-envs "* ]] || {
-  echo "unexpected command line: \$@" >&2;
-  exit 1
-}
-echo 3.8.5-dev
-echo 3.8.5-src
-echo 3.8.5-latest
-echo 3.8.5a2
-echo 3.8.5b3
-echo 3.8.5rc2
-echo 3.8.1t
-echo 3.8.6b3t
-echo 3.8.5rc2t
-echo 3.8.1
-!
+create_prereleases() {
+  mkdir -p "${PYENV_ROOT}/versions/3.8.1/envs/3.8.9"
+  create_versions 3.8.5-dev 3.8.5-src 3.8.5-latest 3.8.5a2 3.8.5b3 3.8.5rc2 3.8.1t 3.8.6b3t 3.8.5rc2t 3.8.1
 }
 
 @test "ignores rolling releases, branch tips, alternative srcs, prereleases, virtualenvs, including 't' ones (prefix without 't')" {
-  create_prereleases_stub
+  create_prereleases
   run pyenv-latest 3.8
   assert_success
   assert_output <<!
@@ -137,7 +117,7 @@ echo 3.8.1
 }
 
 @test "ignores rolling releases, branch tips, alternative srcs, prereleases, virtualenvs, including 't' ones (prefix with 't')" {
-  create_prereleases_stub
+  create_prereleases
   run pyenv-latest 3.8t
   assert_success
   assert_output <<!
@@ -146,12 +126,7 @@ echo 3.8.1
 }
 
 @test "resolves to a 't' version if prefix has 't'" {
-  create_stub pyenv-versions <<!
-echo 3.13.2t
-echo 3.13.5
-echo 3.13.5t
-echo 3.14.6
-!
+  create_versions 3.13.2t 3.13.5 3.13.5t 3.14.6
   run pyenv-latest 3t
   assert_success
   assert_output <<!
@@ -160,10 +135,7 @@ echo 3.14.6
 }
 
 @test "resolves a single match without sorting" {
-  create_stub pyenv-versions <<!
-echo 3.11.9
-echo 3.12.4
-!
+  create_versions 3.11.9 3.12.4
   create_stub sort 'echo "unexpected sort call" >&2; exit 1'
   run pyenv-latest 3.12
   assert_success
@@ -173,7 +145,6 @@ echo 3.12.4
 }
 
 @test "falls back to argument with -b" {
-  create_stub pyenv-versions
   run pyenv-latest -b nonexistent
   assert_failure
   assert_output <<!
@@ -182,7 +153,6 @@ nonexistent
 }
 
 @test "falls back to argument and succeeds with -f" {
-  create_stub pyenv-versions
   run pyenv-latest -f nonexistent
   assert_success
   assert_output <<!
@@ -191,9 +161,7 @@ nonexistent
 }
 
 @test "falls back to a 't' argument unchanged" {
-  create_stub pyenv-versions <<!
-echo 3.14.2
-!
+  create_versions 3.14.2
   run pyenv-latest -f 3.14.2t
   assert_success
   assert_output <<!
@@ -212,7 +180,7 @@ echo 3.14.2
 }
 
 @test "--pre/--prerelease resolves installed prereleases and excludes -dev, -src, -latest" {
-  create_prereleases_stub
+  create_prereleases
   run pyenv-latest --prerelease 3.8
   assert_success
   assert_output <<!
@@ -305,24 +273,16 @@ echo 3.17t-dev
 }
 
 @test "--prerelease respects 't' suffix for free-threaded prereleases" {
-  create_prereleases_stub
+  create_prereleases
   run pyenv-latest --prerelease 3.8t
   assert_success "3.8.6b3t"
 
-  create_stub pyenv-versions <<!
-echo 3.13.0a2t
-echo 3.13.0a10t
-echo 3.13.0b1t
-echo 3.13.0rc1t
-echo 3.13.0t
-!
+  create_versions 3.13.0a2t 3.13.0a10t 3.13.0b1t 3.13.0rc1t 3.13.0t
   run pyenv-latest --prerelease 3.13t
   assert_success "3.13.0t"
 
-  create_stub pyenv-versions <<!
-echo 3.13.0a2t
-echo 3.13.0a10t
-!
+  rm -r "${PYENV_ROOT}/versions"
+  create_versions 3.13.0a2t 3.13.0a10t
   run pyenv-latest --prerelease 3.13t
   assert_success "3.13.0a10t"
 }
