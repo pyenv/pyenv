@@ -119,3 +119,11 @@ OUT
   run cat "${PYENV_TEST_DIR}/origin-calls"
   assert_success "call"
 }
+
+@test "still prints version when pyenv-version-origin fails" {
+  create_version "3.12.0"
+  create_stub pyenv-version-origin "exit 1"
+
+  PYENV_VERSION=3.12.0 run pyenv-version
+  assert_success "3.12.0 (set by )"
+}

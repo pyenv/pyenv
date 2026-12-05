@@ -37,7 +37,7 @@ if ((${#PYENV_VERSION_NAMES[@]})); then
   if [[ -n $bare ]]; then
     printf '%s\n' "${PYENV_VERSION_NAMES[@]}"
   else
-    origin="$(pyenv-version-origin)"
+    origin="$(pyenv-version-origin || true)"
     for PYENV_VERSION_NAME in "${PYENV_VERSION_NAMES[@]}"; do
       echo "$PYENV_VERSION_NAME (set by $origin)"
     done
