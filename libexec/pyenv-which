@@ -45,19 +45,21 @@ done
 
 
 remove_from_path() {
-  local -a paths_to_remove
-  IFS=: read -r -a paths_to_remove <<< "$1"
+  local remaining="${1}:"
   local path_to_remove path_before
   local result=":${PATH//\~/${HOME:-}}:"
-  for path_to_remove in "${paths_to_remove[@]}"; do
+  while [[ -n $remaining ]]; do
+    path_to_remove="${remaining%%:*}"
+    remaining="${remaining#*:}"
+    [ -n "$path_to_remove" ] || continue
     while true; do
       path_before="$result"
       result="${result//:$path_to_remove:/:}"
       if [[ ${#path_before} == "${#result}" ]]; then break; fi
     done
   done
-  result="${result:1:${#result}-2}"
-  echo "$result"
+  result="${result#:}"
+  SEARCH_PATH="${result%:}"
 }
 
 if [ -z "$PYENV_COMMAND" ]; then
@@ -79,13 +81,16 @@ PYENV_COMMAND_PATH=
 
 for version in ${versions[@]+"${versions[@]}"} "$system"; do
   if [ "$version" = "system" ]; then
-    PROGRAM="$(echo "$PYENV_COMMAND" | tr a-z- A-Z_ | sed 's/[^A-Z0-9_]/_/g')"
-    NR_CUSTOM_SHIM_PATHS="_PYENV_SHIM_PATHS_$PROGRAM"
     custom_shims=
-    if [ -n "${!NR_CUSTOM_SHIM_PATHS:-}" ]; then
-      custom_shims=":${!NR_CUSTOM_SHIM_PATHS}"
+    if [[ -n "${!_PYENV_SHIM_PATHS_*}" ]]; then
+      PROGRAM="$(echo "$PYENV_COMMAND" | tr a-z- A-Z_ | sed 's/[^A-Z0-9_]/_/g')"
+      NR_CUSTOM_SHIM_PATHS="_PYENV_SHIM_PATHS_$PROGRAM"
+      if [ -n "${!NR_CUSTOM_SHIM_PATHS:-}" ]; then
+        custom_shims=":${!NR_CUSTOM_SHIM_PATHS}"
+      fi
+      unset PROGRAM NR_CUSTOM_SHIM_PATHS
     fi
-    SEARCH_PATH="$(remove_from_path "${PYENV_ROOT}/shims${custom_shims}")"
+    remove_from_path "${PYENV_ROOT}/shims${custom_shims}"
     PYENV_COMMAND_PATH="$(PATH="$SEARCH_PATH" command -v "$PYENV_COMMAND" || true)"
   else
     if [[ -n $version && -d ${PYENV_ROOT}/versions/${version} ]]; then

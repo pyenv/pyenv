@@ -250,3 +250,22 @@ $PYENV_TEST_DIR/bin/$progname
 $dir_/normal_program
 !
 }
+
+@test "searches PATH for system version without spawning tr or sed when no custom shim paths are set" {
+  create_path_executable "kill-all-humans"
+  create_executable "${PYENV_ROOT}/shims" "kill-all-humans"
+  create_stub tr "exit 1"
+  create_stub sed "exit 1"
+
+  PATH="${PYENV_ROOT}/shims:$PATH" PYENV_VERSION=system run pyenv-which kill-all-humans
+  assert_success "${PYENV_TEST_DIR}/bin/kill-all-humans"
+}
+
+@test "handles removing all PATH entries during system search" {
+  bats_require_minimum_version 1.5.0
+  create_path_executable "kill-all-humans"
+
+  _PYENV_SHIM_PATHS_KILL_ALL_HUMANS="$PATH" PYENV_VERSION=system \
+    run -127 pyenv-which kill-all-humans --skip-advice
+  assert_failure "pyenv: kill-all-humans: command not found"
+}
