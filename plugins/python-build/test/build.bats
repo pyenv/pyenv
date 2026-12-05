@@ -1560,7 +1560,9 @@ OUT
 
   stub uname '-s : echo Linux'
 
-  stub_make_install
+  stub "$MAKE" \
+    " : echo \"$MAKE \$@\" >> build.log" \
+    "install : echo \"$MAKE \$@\" >> build.log && printf 'argc=%d\\n' \"\$#\" >> build.log && printf '[%s]\\n' \"\$@\" >> build.log && cat build.log >> '$INSTALL_ROOT/build.log'"
 
   export PYTHON_MAKE_INSTALL_OPTS="DOGE=\"such wow\""
   run_inline_definition <<DEF
@@ -1575,7 +1577,10 @@ DEF
 Python-3.6.2: CFLAGS="" CPPFLAGS="-I${BATS_TEST_TMPDIR}/install/include" LDFLAGS="-L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib" PKG_CONFIG_PATH=""
 Python-3.6.2: --prefix=$INSTALL_ROOT --enable-shared --libdir=$INSTALL_ROOT/lib
 make -j 2
-make install DOGE="such wow"
+make install DOGE=such wow
+argc=2
+[install]
+[DOGE=such wow]
 OUT
 }
 
@@ -1773,4 +1778,319 @@ OUT
   touch "${BATS_TEST_TMPDIR}/build-definition"
   run python-build "${BATS_TEST_TMPDIR}/build-definition" "$INSTALL_ROOT"
   assert_failure "python-build: TMPDIR=$TMPDIR is set to a non-accessible location"
+}
+
+@test "parse_flags handles quotes, escapes, empty tokens, and special flags" {
+  run_inline_definition <<'DEF'
+assert_parsed() {
+  local input="$1"
+  local -a parsed=()
+  parse_flags parsed "$input"
+  printf 'count=%d\n' "${#parsed[@]}"
+  local item
+  for item in ${parsed[@]+"${parsed[@]}"}; do
+    printf '[%s]\n' "$item"
+  done
+}
+
+assert_parsed ""
+assert_parsed "   	  "
+assert_parsed "-n -e -E"
+assert_parsed '--foo "" --bar '\'''\'''
+assert_parsed "--with-tcltk-libs='-L/my path/lib -ltcl8.6 -ltk8.6' --opt=\"a b\"'c d'"
+assert_parsed 'CFLAGS="-DFOO=\"bar\" -DBACK=\\x -DKEEP=\a"'
+assert_parsed '--with-openssl=/my\ path/ssl --glob=*'
+DEF
+  assert_success
+  assert_output <<'OUT'
+count=0
+count=0
+count=3
+[-n]
+[-e]
+[-E]
+count=4
+[--foo]
+[]
+[--bar]
+[]
+count=2
+[--with-tcltk-libs=-L/my path/lib -ltcl8.6 -ltk8.6]
+[--opt=a bc d]
+count=1
+[CFLAGS=-DFOO="bar" -DBACK=\x -DKEEP=\a]
+count=2
+[--with-openssl=/my path/ssl]
+[--glob=*]
+OUT
+}
+
+@test "parse_flags does not execute command substitutions or expand globs" {
+  local marker="$BATS_TEST_TMPDIR/should-not-exist"
+  touch "$BATS_TEST_TMPDIR/file1.txt" "$BATS_TEST_TMPDIR/file2.txt"
+
+  run_inline_definition <<DEF
+cd "$BATS_TEST_TMPDIR"
+parsed=()
+parse_flags parsed '--a="\$(touch $marker)" --b="\`touch $marker\`" --c=*.txt --d=*'
+printf '%s\n' "\${parsed[@]}"
+# Exercise unquoted fast path (no quotes/backslashes) with extglob, set -f, and custom IFS
+IFS=:
+parse_flags parsed '--e=\$(>$marker) --f=\`>$marker\` *.txt +(file1.txt)'
+printf '%s\n' "\${parsed[@]}"
+[ "\$IFS" = ":" ]
+case "\$-" in *f* ) exit 1 ;; esac
+set -f
+parse_flags parsed "--keep-noglob *"
+case "\$-" in *f* ) ;; * ) exit 1 ;; esac
+set +f
+DEF
+  assert_success
+  assert_output <<OUT
+--a=\$(touch $marker)
+--b=\`touch $marker\`
+--c=*.txt
+--d=*
+--e=\$(>$marker)
+--f=\`>$marker\`
+*.txt
++(file1.txt)
+OUT
+  [ ! -e "$marker" ]
+}
+
+@test "parse_flags rejects unmatched quotes" {
+  run_inline_definition <<'DEF'
+parsed=()
+parse_flags parsed "--foo 'unterminated"
+DEF
+  assert_failure
+  assert_output_contains "unmatched quote"
+
+  run_inline_definition <<'DEF'
+parsed=()
+parse_flags parsed '--foo "unterminated'
+DEF
+  assert_failure
+  assert_output_contains "unmatched quote"
+}
+
+@test "parse_flags -a and flags_match handle appending, empty arrays, and multiple patterns" {
+  run_inline_definition <<'DEF'
+empty=()
+! flags_match empty '--enable-shared' '--enable-shared=*'
+
+acc=(--first)
+parse_flags -a acc ""
+parse_flags -a acc "--opt='a b' --enable-shared=yes"
+[ "${#acc[@]}" -eq 3 ]
+[ "${acc[0]}" = "--first" ]
+[ "${acc[1]}" = "--opt=a b" ]
+[ "${acc[2]}" = "--enable-shared=yes" ]
+
+flags_match acc '--enable-framework' '--enable-shared=*'
+! flags_match acc '--enable-framework' '--enable-framework=*'
+
+# Verify parse_flags without -a replaces existing elements
+parse_flags acc "--only"
+[ "${#acc[@]}" -eq 1 ]
+[ "${acc[0]}" = "--only" ]
+DEF
+  assert_success
+}
+
+@test "quote_flag and parse_flags round-trip special characters" {
+  run_inline_definition <<'DEF'
+input="it's a \"quoted\" \\ \$path with spaces *"
+quote_flag quoted "$input"
+parse_flags parsed "$quoted"
+[ "${#parsed[@]}" -eq 1 ]
+[ "${parsed[0]}" = "$input" ]
+quote_flag quoted ""
+parse_flags parsed "$quoted"
+[ "${#parsed[@]}" -eq 1 ]
+[ "${parsed[0]}" = "" ]
+quote_flag quoted "-I/opt/josé/include"
+[ "$quoted" = "-I/opt/josé/include" ]
+quote_flag quoted "-I/opt/josé/my include"
+[ "$quoted" = "'-I/opt/josé/my include'" ]
+parse_flags parsed "$quoted"
+[ "${#parsed[@]}" -eq 1 ]
+[ "${parsed[0]}" = "-I/opt/josé/my include" ]
+DEF
+  assert_success
+}
+
+@test "quoted configure, make, and make install flags preserve arguments with spaces" {
+  local pkg_dir="$BATS_TEST_TMPDIR/pkg"
+  local args_log="$BATS_TEST_TMPDIR/args.log"
+  mkdir -p "$pkg_dir"
+
+  executable "$pkg_dir/configure" <<OUT
+#!$BASH
+printf 'CONFIGURE(%d)\n' "\$#" >> "$args_log"
+for a in "\$@"; do printf '  [%s]\n' "\$a" >> "$args_log"; done
+OUT
+
+  stub uname '-s : echo Linux'
+  stub "$MAKE" \
+    " : printf 'MAKE(%d)\\n' \"\$#\" >> '$args_log'; for a in \"\$@\"; do printf '  [%s]\\n' \"\$a\" >> '$args_log'; done" \
+    "install : printf 'INSTALL(%d)\\n' \"\$#\" >> '$args_log'; for a in \"\$@\"; do printf '  [%s]\\n' \"\$a\" >> '$args_log'; done"
+
+  export CONFIGURE_OPTS="--with-tcltk-includes='-I/my path/include' --opt=\"hello world\""
+  export PYTHON_CONFIGURE_OPTS="--with-tcltk-libs='-L/my path/lib -ltcl8.6 -ltk8.6'"
+  export MAKE_OPTS="-j 2 'VAR=one two'"
+  export PYTHON_MAKE_OPTS='EXTRA="three four"'
+  export MAKE_INSTALL_OPTS="DESTDIR='/dest dir'"
+  export PYTHON_MAKE_INSTALL_OPTS='DOGE="such wow"'
+
+  run_inline_definition <<DEF
+cd "$pkg_dir"
+build_package_standard Python-3.12.0
+DEF
+  assert_success
+
+  unstub uname
+  unstub make
+
+  run cat "$args_log"
+  assert_success
+  assert_output <<OUT
+CONFIGURE(6)
+  [--prefix=$INSTALL_ROOT]
+  [--enable-shared]
+  [--libdir=$INSTALL_ROOT/lib]
+  [--with-tcltk-includes=-I/my path/include]
+  [--opt=hello world]
+  [--with-tcltk-libs=-L/my path/lib -ltcl8.6 -ltk8.6]
+MAKE(4)
+  [-j]
+  [2]
+  [VAR=one two]
+  [EXTRA=three four]
+INSTALL(3)
+  [install]
+  [DESTDIR=/dest dir]
+  [DOGE=such wow]
+OUT
+}
+
+@test "quoted tcl-tk flags in CONFIGURE_OPTS bypass Homebrew tcl-tk" {
+  local tcltk_libdir="$BATS_TEST_TMPDIR/homebrew-tcl-tk"
+  local tcltk_called="$BATS_TEST_TMPDIR/tcltk-called"
+  stub_tcltk "$tcltk_libdir"
+  executable "$BATS_TEST_TMPDIR/bin/brew" <<OUT
+#!$BASH
+if [ "\$1" = '--prefix' ] && [[ "\$2" == tcl-tk* ]]; then
+  echo called >> '$tcltk_called'
+  echo '$tcltk_libdir'
+else
+  exit 1
+fi
+OUT
+
+  export CONFIGURE_OPTS="--with-tcltk-includes='-I/my path/include' --with-tcltk-libs='-L/my path/lib -ltcl8.6 -ltk8.6'"
+  run_inline_definition <<'DEF'
+can_use_homebrew() { return 0; }
+configured_with_tcltk || use_homebrew_tcltk
+DEF
+  assert_success
+  [ ! -e "$tcltk_called" ]
+}
+
+@test "quoted OpenSSL flags with spaces bypass automatic selection" {
+  local custom_ssl="$BATS_TEST_TMPDIR/custom openssl"
+  export CONFIGURE_OPTS="--with-openssl='$custom_ssl'"
+  run_inline_definition <<'DEF'
+configured_with_openssl
+DEF
+  assert_success
+
+  export CONFIGURE_OPTS="'--with-openssl=$custom_ssl'"
+  run_inline_definition <<'DEF'
+configured_with_openssl
+DEF
+  assert_success
+}
+
+@test "custom dependency headers are found with quoted and escaped paths with spaces" {
+  local custom_prefix="$BATS_TEST_TMPDIR/custom dependency"
+  mkdir -p "$custom_prefix/include/dependency"
+  touch "$custom_prefix/include/dependency/header.h"
+
+  run_inline_definition <<DEF
+CPPFLAGS='-I"$custom_prefix/include"'
+configured_with_package_dir python dependency/header.h
+DEF
+  assert_success
+
+  run_inline_definition <<DEF
+CPPFLAGS='-I "$custom_prefix/include"'
+configured_with_package_dir python dependency/header.h
+DEF
+  assert_success
+
+  run_inline_definition <<DEF
+CONFIGURE_OPTS="CPPFLAGS='-I\"$custom_prefix/include\" -DOTHER'"
+configured_with_package_dir python dependency/header.h
+DEF
+  assert_success
+
+  run_inline_definition <<DEF
+PYTHON_CPPFLAGS="-I${custom_prefix// /\\ }/include"
+configured_with_package_dir python dependency/header.h
+DEF
+  assert_success
+}
+
+@test "Xcode SDK zlib quotes SDKROOT containing spaces" {
+  export SDKROOT="${BATS_TEST_TMPDIR}/Xcode 15/MacOSX.sdk"
+  mkdir -p "$SDKROOT"
+
+  run_inline_definition <<'DEF'
+osx_using_default_compiler() { return 0; }
+unset CFLAGS LDFLAGS
+use_xcode_sdk_zlib
+printf '%s\n' "$CFLAGS" "$LDFLAGS"
+DEF
+  assert_success
+  assert_output <<OUT
+python-build: use zlib from xcode sdk
+-isysroot '$SDKROOT'
+-isysroot '$SDKROOT'
+OUT
+}
+
+@test "use_homebrew detects -isysroot in CFLAGS and PYTHON_CFLAGS" {
+  local brew_prefix="/usr/local"
+  executable "$BATS_TEST_TMPDIR/bin/brew" <<OUT
+#!$BASH
+if [ "\$*" = '--prefix' ]; then
+  echo '$brew_prefix'
+else
+  exit 1
+fi
+OUT
+  stub uname '-s : echo Darwin'
+  stub sw_vers '-productVersion : echo 14.0'
+
+  export PYTHON_CFLAGS="-O2	-isysroot '/Applications/Xcode 15.app/SDK'"
+  run_inline_definition <<'DEF'
+can_use_homebrew() { return 0; }
+osx_using_default_compiler() { return 0; }
+use_homebrew
+printf '%s\n' "$CPPFLAGS"
+DEF
+  assert_success "-I${INSTALL_ROOT}/include -I/usr/local/include"
+  unstub uname
+  unstub sw_vers
+}
+
+@test "PYTHON_LDFLAGS with -rpath= suppresses default rpath" {
+  export PYTHON_LDFLAGS="-Wl,-rpath=/custom/lib"
+  run_inline_definition <<'DEF'
+printf '%s\n' "$LDFLAGS"
+DEF
+  assert_success
+  assert_output "-L${INSTALL_ROOT}/lib"
 }

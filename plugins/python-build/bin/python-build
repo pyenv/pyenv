@@ -447,7 +447,7 @@ detect_http_client() {
 }
 
 http_head_aria2c() {
-  aria2c --dry-run --no-conf=true ${ARIA2_OPTS} "$1" >&4 2>&1
+  aria2c --dry-run --no-conf=true ${ARIA2_OPTS[@]+"${ARIA2_OPTS[@]}"} "$1" >&4 2>&1
 }
 
 # Shows interactive output of a program
@@ -494,7 +494,7 @@ http_get_aria2c() {
   # several lines long which, made too often, becomes obnoxious.
   [ -t 3 ] && aria2c_progress="--summary-interval=5"
   local cmd
-  cmd=(aria2c --allow-overwrite=true --no-conf=true -d "${dir_out}" -o "${out}" ${aria2c_progress} ${ARIA2_OPTS} "$1")
+  cmd=(aria2c --allow-overwrite=true --no-conf=true -d "${dir_out}" -o "${out}" ${aria2c_progress:+"$aria2c_progress"} ${ARIA2_OPTS[@]+"${ARIA2_OPTS[@]}"} "$1")
 
   if [ -t 3 ]; then
     "${cmd[@]}" 2>&1 | interactive_output
@@ -517,7 +517,7 @@ http_get_aria2c() {
 }
 
 http_head_curl() {
-  curl -qsILf ${CURL_OPTS} "$1" >&4 2>&1
+  curl -qsILf ${CURL_OPTS[@]+"${CURL_OPTS[@]}"} "$1" >&4 2>&1
 }
 
 http_get_curl() {
@@ -532,7 +532,7 @@ http_get_curl() {
     curl_progress="--no-silent"
   fi
   local cmd
-  cmd=(curl -q -o "${out:--}" -sSLf ${CURL_OPTS} ${curl_progress} "$1")
+  cmd=(curl -q -o "${out:--}" -sSLf ${CURL_OPTS[@]+"${CURL_OPTS[@]}"} ${curl_progress:+"$curl_progress"} "$1")
   if [ -t 3 ]; then
     exec 5>&1
     "${cmd[@]}" 3>&1 1>&5 2>&3 3>&- | interactive_output
@@ -546,16 +546,16 @@ http_get_curl() {
 }
 
 http_head_wget() {
-  wget -q --spider ${WGET_OPTS} "$1" >&4 2>&1
+  wget -q --spider ${WGET_OPTS[@]+"${WGET_OPTS[@]}"} "$1" >&4 2>&1
 }
 
 http_get_wget() {
-  local wget_progress="-nv"
+  local -a wget_progress=(-nv)
   if [ -t 3 ]; then
-    wget_progress="-nv --show-progress --progress=bar:force:noscroll"
+    wget_progress=(-nv --show-progress --progress=bar:force:noscroll)
   fi
   local cmd
-  cmd=(wget ${WGET_OPTS} ${wget_progress} -O "${2:--}" "$1")
+  cmd=(wget ${WGET_OPTS[@]+"${WGET_OPTS[@]}"} "${wget_progress[@]}" -O "${2:--}" "$1")
   if [ -t 3 ]; then
     exec 5>&1
     "${cmd[@]}" 3>&1 1>&5 2>&3 3>&- | interactive_output
@@ -960,6 +960,277 @@ package_option() {
   eval "$variable=( \"\${value[@]}\" )"
 }
 
+# Handling multipart flag envvars with quoting
+#
+# Supported quoting/escaping format:
+#   Follows the POSIX shell quoting subset (single quotes, double quotes with
+#   \", \\, \$, \`, and \<newline> escapes, and unquoted backslash escapes).
+#
+#   Compilers (GCC/Clang) do not read CFLAGS/CPPFLAGS/LDFLAGS directly; these
+#   variables are parsed by downstream build tools:
+#   - GNU/BSD make executes recipes via /bin/sh -c (POSIX shell quoting).
+#   - Autoconf ./configure runs compiler/linker checks via eval (POSIX shell).
+#   - CPython sysconfig/distutils splits flag vars with shlex.split(posix=True).
+#   - Compiler @file response files (GNU libiberty buildargv / LLVM
+#     TokenizeGNUCommandLine) also support single/double quotes and backslashes.
+#
+# Why not xargs:
+#   - POSIX xargs (including macOS BSD xargs and GNU xargs default mode) treats
+#     backslashes inside double quotes as literal, breaking \" and \\ escapes.
+#   - xargs rejects quoted newlines and differs across GNU, BSD, and BusyBox on
+#     empty input and empty quoted tokens ('' / "").
+#   - Spawning xargs per call adds subprocess overhead and makes passing
+#     NUL-delimited output safely back into Bash 3.2 arrays fragile.
+#   This pure-Bash parser is portable across Bash 3.2+ on macOS and Linux, has
+#   no subprocess overhead, matches the POSIX shell / shlex.split quoting rules,
+#   and never performs expansion or globbing.
+#
+# Parse a shell-quoted flag string into a named array variable without invoking
+# external commands or performing parameter/command expansion or globbing.
+# Usage: parse_flags [-a] <dest_array> <str>
+#   -a  append parsed tokens to <dest_array> instead of replacing it.
+parse_flags() {
+  local _pf_append=0
+  if [ "$1" = "-a" ]; then
+    _pf_append=1
+    shift
+  fi
+  local _pf_dest="$1"
+  local _pf_str="$2"
+  local -a _pf_out=()
+
+  if [ -n "$_pf_str" ]; then
+    case "$_pf_str" in
+      *\'* | *\"* | *\\* )
+        local _pf_len="${#_pf_str}"
+        local _pf_i=0
+        local _pf_token=""
+        local _pf_in_word=0
+        local _pf_quote=""
+        local _pf_ch _pf_next
+
+        while [ "$_pf_i" -lt "$_pf_len" ]; do
+          _pf_ch="${_pf_str:_pf_i:1}"
+          _pf_i=$((_pf_i + 1))
+          if [ -z "$_pf_quote" ]; then
+            case "$_pf_ch" in
+              ' ' | $'\t' | $'\n' )
+                if [ "$_pf_in_word" -eq 1 ]; then
+                  _pf_out[${#_pf_out[@]}]="$_pf_token"
+                  _pf_token=""
+                  _pf_in_word=0
+                fi
+                ;;
+              "'" | '"' )
+                _pf_quote="$_pf_ch"
+                _pf_in_word=1
+                ;;
+              '\' )
+                if [ "$_pf_i" -lt "$_pf_len" ]; then
+                  _pf_next="${_pf_str:_pf_i:1}"
+                  _pf_i=$((_pf_i + 1))
+                  if [ "$_pf_next" != $'\n' ]; then
+                    _pf_token="${_pf_token}${_pf_next}"
+                    _pf_in_word=1
+                  fi
+                else
+                  _pf_token="${_pf_token}\\"
+                  _pf_in_word=1
+                fi
+                ;;
+              * )
+                _pf_token="${_pf_token}${_pf_ch}"
+                _pf_in_word=1
+                ;;
+            esac
+          elif [ "$_pf_quote" = "'" ]; then
+            if [ "$_pf_ch" = "'" ]; then
+              _pf_quote=""
+            else
+              _pf_token="${_pf_token}${_pf_ch}"
+            fi
+          else
+            if [ "$_pf_ch" = '"' ]; then
+              _pf_quote=""
+            elif [ "$_pf_ch" = '\' ] && [ "$_pf_i" -lt "$_pf_len" ]; then
+              _pf_next="${_pf_str:_pf_i:1}"
+              _pf_i=$((_pf_i + 1))
+              case "$_pf_next" in
+                '"' | '\' | '$' | '`' )
+                  _pf_token="${_pf_token}${_pf_next}"
+                  ;;
+                $'\n' )
+                  ;;
+                * )
+                  _pf_token="${_pf_token}\\${_pf_next}"
+                  ;;
+              esac
+            else
+              _pf_token="${_pf_token}${_pf_ch}"
+            fi
+          fi
+        done
+
+        if [ -n "$_pf_quote" ]; then
+          echo "python-build: unmatched quote in flags: $_pf_str" >&2
+          return 1
+        fi
+
+        if [ "$_pf_in_word" -eq 1 ]; then
+          _pf_out[${#_pf_out[@]}]="$_pf_token"
+        fi
+        ;;
+      * )
+        local _pf_glob_was_off=0
+        case "$-" in
+          *f* ) _pf_glob_was_off=1 ;;
+        esac
+        set -f
+        local IFS=$' \t\n'
+        _pf_out=($_pf_str)
+        if [ "$_pf_glob_was_off" -eq 0 ]; then
+          set +f
+        fi
+        ;;
+    esac
+  fi
+
+  if [ "$_pf_append" -eq 1 ]; then
+    if [ "${#_pf_out[@]}" -gt 0 ]; then
+      eval "${_pf_dest}+=(\"\${_pf_out[@]}\")"
+    fi
+  else
+    eval "${_pf_dest}=(\${_pf_out[@]+\"\${_pf_out[@]}\"})"
+  fi
+}
+
+# Shell-quote a single flag into a named scalar variable only if it is empty or
+# contains whitespace/shell metacharacters. Plain flags (e.g. -I/opt/include,
+# -Wl,-rpath,/opt/lib) are left unquoted; special values use POSIX single
+# quoting ('...' with embedded ' escaped as '\''), which is understood
+# uniformly by /bin/sh, make, Autoconf ./configure, and Python's shlex.split.
+quote_flag() {
+  local _qf_dest="$1"
+  local _qf_arg="$2"
+  if [ -z "$_qf_arg" ]; then
+    printf -v "$_qf_dest" '%s' "''"
+    return 0
+  fi
+  case "$_qf_arg" in
+    *[[:space:][:cntrl:]]* | *\'* | *\"* | *\\* | \
+    *\$* | *\`* | *\|* | *\&* | *\;* | *\(* | *\)* | *\<* | *\>* | \
+    *\** | *\?* | *\[* | *\]* | *\{* | *\}* | *\~* | *\#* | *\!* | *\^* )
+      local _qf_sq="'"
+      local _qf_rest="$_qf_arg"
+      local _qf_out=""
+      local _qf_prefix
+      while [[ "$_qf_rest" == *"$_qf_sq"* ]]; do
+        _qf_prefix=${_qf_rest%%"$_qf_sq"*}
+        _qf_out="${_qf_out}${_qf_prefix}'\\''"
+        _qf_rest=${_qf_rest#*"$_qf_sq"}
+      done
+      printf -v "$_qf_dest" '%s' "'${_qf_out}${_qf_rest}'"
+      ;;
+    * )
+      printf -v "$_qf_dest" '%s' "$_qf_arg"
+      ;;
+  esac
+}
+
+# Join arguments as a shell-quoted flag string into a named scalar variable.
+format_flags() {
+  local _ff_dest="$1"
+  shift
+  local _ff_out="" _ff_arg _ff_quoted
+  for _ff_arg in "$@"; do
+    quote_flag _ff_quoted "$_ff_arg"
+    _ff_out="${_ff_out:+$_ff_out }${_ff_quoted}"
+  done
+  printf -v "$_ff_dest" '%s' "$_ff_out"
+}
+
+append_flags() {
+  local _af_var="$1"
+  shift
+  local _af_formatted
+  format_flags _af_formatted "$@"
+  if [ -n "$_af_formatted" ]; then
+    local _af_cur="${!_af_var}"
+    printf -v "$_af_var" '%s' "${_af_cur:+$_af_cur }${_af_formatted}"
+    export "$_af_var"
+  fi
+}
+
+prepend_flags() {
+  local _pf_var="$1"
+  shift
+  local _pf_formatted
+  format_flags _pf_formatted "$@"
+  if [ -n "$_pf_formatted" ]; then
+    local _pf_cur="${!_pf_var}"
+    printf -v "$_pf_var" '%s' "${_pf_formatted}${_pf_cur:+ $_pf_cur}"
+    export "$_pf_var"
+  fi
+}
+
+# Collect all configure options for a package into a named array variable.
+collect_configure_opts() {
+  local _cco_dest="$1"
+  local _cco_pkg_var="$(capitalize "$2")"
+  local _cco_opts_var="${_cco_pkg_var}_CONFIGURE_OPTS"
+  local _cco_arr_ref="${_cco_pkg_var}_CONFIGURE_OPTS_ARRAY[@]"
+  local -a _cco_all=("${!_cco_arr_ref}")
+
+  parse_flags -a _cco_all "$CONFIGURE_OPTS" || return 1
+  parse_flags -a _cco_all "${!_cco_opts_var}" || return 1
+
+  eval "${_cco_dest}=(\${_cco_all[@]+\"\${_cco_all[@]}\"})"
+}
+
+# Return 0 if any element of the named array variable matches any of the given
+# glob patterns.
+flags_match() {
+  local _fm_var="$1"
+  shift
+  local -a _fm_flags=()
+  eval "_fm_flags=(\${${_fm_var}[@]+\"\${${_fm_var}[@]}\"})"
+  local _fm_flag _fm_pat
+  for _fm_flag in ${_fm_flags[@]+"${_fm_flags[@]}"}; do
+    for _fm_pat in "$@"; do
+      if [[ "$_fm_flag" == $_fm_pat ]]; then
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+# Remove all flags matching any of the given glob patterns from a flag envvar.
+filter_flag_var() {
+  local _ffv_var="$1"
+  shift
+  if [ -z "${!_ffv_var}" ]; then
+    return 0
+  fi
+  local -a _ffv_parsed=()
+  parse_flags _ffv_parsed "${!_ffv_var}" || return 1
+  local -a _ffv_kept=()
+  local _ffv_flag _ffv_pat _ffv_matched
+  for _ffv_flag in ${_ffv_parsed[@]+"${_ffv_parsed[@]}"}; do
+    _ffv_matched=0
+    for _ffv_pat in "$@"; do
+      if [[ "$_ffv_flag" == $_ffv_pat ]]; then
+        _ffv_matched=1
+        break
+      fi
+    done
+    if [ "$_ffv_matched" -eq 0 ]; then
+      _ffv_kept[${#_ffv_kept[@]}]="$_ffv_flag"
+    fi
+  done
+  format_flags "$_ffv_var" ${_ffv_kept[@]+"${_ffv_kept[@]}"}
+}
+
 build_package_warn_eol() {
   local package_name="$1"
 
@@ -1026,7 +1297,7 @@ build_package_standard_build() {
   if [ "$package_var_name" = "PYTHON" ]; then
     if can_use_homebrew; then
       configured_with_openssl || use_homebrew_openssl || true
-      use_custom_tcltk || use_homebrew_tcltk || true
+      configured_with_tcltk || use_homebrew_tcltk || true
       use_homebrew_readline || true
       use_homebrew_ncurses || true
       if is_mac -ge 1014; then
@@ -1039,7 +1310,6 @@ build_package_standard_build() {
     fi
     if can_use_macports; then
       configured_with_openssl || use_macports_openssl || true
-      use_custom_tcltk || true
       use_macports_readline || true
       use_macports_ncurses || true
       if is_mac -ge 1014; then
@@ -1066,6 +1336,25 @@ build_package_standard_build() {
     use_free_threading || true
   fi
 
+  local -a configure_cmd=()
+  local -a configure_opts=()
+  local -a pkg_configure_opts=()
+  local -a make_opts=()
+  local -a pkg_make_opts=()
+
+  if [ -n "${!PACKAGE_CONFIGURE}" ] && [ -f "${!PACKAGE_CONFIGURE}" ] && [ -x "${!PACKAGE_CONFIGURE}" ]; then
+    configure_cmd=("${!PACKAGE_CONFIGURE}")
+  else
+    parse_flags configure_cmd "${!PACKAGE_CONFIGURE:-./configure}" || return 1
+    if [ "${#configure_cmd[@]}" -eq 0 ]; then
+      configure_cmd=(./configure)
+    fi
+  fi
+  parse_flags configure_opts "$CONFIGURE_OPTS" || return 1
+  parse_flags pkg_configure_opts "${!PACKAGE_CONFIGURE_OPTS}" || return 1
+  parse_flags make_opts "$MAKE_OPTS" || return 1
+  parse_flags pkg_make_opts "${!PACKAGE_MAKE_OPTS}" || return 1
+
   ( if [[ -n "${!PACKAGE_CFLAGS}" ]]; then
       export CFLAGS="${CFLAGS:+$CFLAGS }${!PACKAGE_CFLAGS}"
     fi
@@ -1078,11 +1367,15 @@ build_package_standard_build() {
     if [ -z "$CC" ] && is_mac -ge 1010; then
       export CC=clang
     fi
-    log_and_run ${!PACKAGE_CONFIGURE:-./configure} --prefix="${!PACKAGE_PREFIX_PATH:-$PREFIX_PATH}" \
-      "${!PACKAGE_CONFIGURE_OPTS_ARRAY}" $CONFIGURE_OPTS ${!PACKAGE_CONFIGURE_OPTS} || return 1
+    log_and_run "${configure_cmd[@]}" --prefix="${!PACKAGE_PREFIX_PATH:-$PREFIX_PATH}" \
+      "${!PACKAGE_CONFIGURE_OPTS_ARRAY}" \
+      ${configure_opts[@]+"${configure_opts[@]}"} \
+      ${pkg_configure_opts[@]+"${pkg_configure_opts[@]}"} || return 1
   ) >&4 2>&1
 
-  { log_and_run "$MAKE" "${!PACKAGE_MAKE_OPTS_ARRAY}" $MAKE_OPTS ${!PACKAGE_MAKE_OPTS}
+  { log_and_run "$MAKE" "${!PACKAGE_MAKE_OPTS_ARRAY}" \
+      ${make_opts[@]+"${make_opts[@]}"} \
+      ${pkg_make_opts[@]+"${pkg_make_opts[@]}"}
   } >&4 2>&1
 }
 
@@ -1093,8 +1386,16 @@ build_package_standard_install() {
   local PACKAGE_MAKE_INSTALL_OPTS="${package_var_name}_MAKE_INSTALL_OPTS"
   local PACKAGE_MAKE_INSTALL_OPTS_ARRAY="${package_var_name}_MAKE_INSTALL_OPTS_ARRAY[@]"
   local PACKAGE_MAKE_INSTALL_TARGET="${package_var_name}_MAKE_INSTALL_TARGET"
+  local -a make_install_opts=()
+  local -a pkg_make_install_opts=()
 
-  { log_and_run "$MAKE" "${!PACKAGE_MAKE_INSTALL_TARGET:-install}" $MAKE_INSTALL_OPTS ${!PACKAGE_MAKE_INSTALL_OPTS} "${!PACKAGE_MAKE_INSTALL_OPTS_ARRAY}"
+  parse_flags make_install_opts "$MAKE_INSTALL_OPTS" || return 1
+  parse_flags pkg_make_install_opts "${!PACKAGE_MAKE_INSTALL_OPTS}" || return 1
+
+  { log_and_run "$MAKE" "${!PACKAGE_MAKE_INSTALL_TARGET:-install}" \
+      ${make_install_opts[@]+"${make_install_opts[@]}"} \
+      ${pkg_make_install_opts[@]+"${pkg_make_install_opts[@]}"} \
+      "${!PACKAGE_MAKE_INSTALL_OPTS_ARRAY}"
   } >&4 2>&1
 }
 
@@ -1204,12 +1505,16 @@ build_package_micropython() {
   elif [ -z "${MAKE_OPTS+defined}" ]; then
     MAKE_OPTS="-j $(num_cpu_cores)"
   fi
+  local -a make_opts=()
+  local -a make_install_opts=()
+  parse_flags make_opts "$MAKE_OPTS" || return 1
+  parse_flags make_install_opts "$MAKE_INSTALL_OPTS" || return 1
   { cd mpy-cross
-    log_and_run "$MAKE" $MAKE_OPTS
+    log_and_run "$MAKE" ${make_opts[@]+"${make_opts[@]}"}
     cd ../ports/unix
-    [ "$1" = "with_axtls" ] && log_and_run "$MAKE" $MAKE_OPTS axtls
-    log_and_run "$MAKE" $MAKE_OPTS CFLAGS_EXTRA="-DMICROPY_PY_SYS_PATH_DEFAULT='\".frozen:${PREFIX_PATH}/lib/micropython\"' $CFLAGS_EXTRA"
-    log_and_run "$MAKE" install $MAKE_INSTALL_OPTS PREFIX="${PREFIX_PATH}"
+    [ "$1" = "with_axtls" ] && log_and_run "$MAKE" ${make_opts[@]+"${make_opts[@]}"} axtls
+    log_and_run "$MAKE" ${make_opts[@]+"${make_opts[@]}"} CFLAGS_EXTRA="-DMICROPY_PY_SYS_PATH_DEFAULT='\".frozen:${PREFIX_PATH}/lib/micropython\"' $CFLAGS_EXTRA"
+    log_and_run "$MAKE" install ${make_install_opts[@]+"${make_install_opts[@]}"} PREFIX="${PREFIX_PATH}"
     ln -fs micropython "${PREFIX_PATH}/bin/python"
     mkdir -p "${PREFIX_PATH}/lib/micropython"
   }>&4 2>&1
@@ -1342,16 +1647,21 @@ build_package_pypy_builder() {
   use_homebrew || use_macports || true
 
 
+  local -a pypy_opts=()
   if [ -f "rpython/bin/rpython" ]; then # pypy 2.x
     if [ -z "${PYPY_OPTS}" ]; then
-      local PYPY_OPTS="--opt=jit --batch --make-jobs=$(num_cpu_cores)"
+      pypy_opts=(--opt=jit --batch "--make-jobs=$(num_cpu_cores)")
+    else
+      parse_flags pypy_opts "${PYPY_OPTS}" || return 1
     fi
-    log_and_run python "rpython/bin/rpython" ${PYPY_OPTS} "pypy/goal/targetpypystandalone.py" >&4 2>&1
+    log_and_run python "rpython/bin/rpython" ${pypy_opts[@]+"${pypy_opts[@]}"} "pypy/goal/targetpypystandalone.py" >&4 2>&1
   elif [ -f "pypy/translator/goal/translate.py" ]; then # pypy 1.x
     if [ -z "${PYPY_OPTS}" ]; then
-      local PYPY_OPTS="--opt=jit"
+      pypy_opts=(--opt=jit)
+    else
+      parse_flags pypy_opts "${PYPY_OPTS}" || return 1
     fi
-    ( cd "pypy/translator/goal" && log_and_run python "translate.py" ${PYPY_OPTS} "targetpypystandalone.py" ) 1>&4 2>&1
+    ( cd "pypy/translator/goal" && log_and_run python "translate.py" ${pypy_opts[@]+"${pypy_opts[@]}"} "targetpypystandalone.py" ) 1>&4 2>&1
   else
     echo "not a pypy source tree" 1>&3
     return 1
@@ -1581,7 +1891,9 @@ verify_gcc() {
 require_llvm() {
   local llvm_version="$1"
   if is_mac -ge 1010; then
-    if [[ "$PYTHON_CONFIGURE_OPTS" != *--llvm-* ]]; then
+    local -a configure_opts=()
+    collect_configure_opts configure_opts PYTHON || return 1
+    if ! flags_match configure_opts '--llvm-*'; then
       case "$llvm_version" in
       3.2 )
         package_option python configure --prebuilt-name="llvm-3.2-x86_64-apple-darwin13.tar.bz2"
@@ -1695,22 +2007,78 @@ require_osx_version() {
 configured_with_package_dir() {
   local package_var_name="$(capitalize "$1")"
   shift 1
-  local PACKAGE_CONFIGURE_OPTS="${package_var_name}_CONFIGURE_OPTS"
-  local PACKAGE_CONFIGURE_OPTS_ARRAY="${package_var_name}_CONFIGURE_OPTS_ARRAY[@]"
   local PACKAGE_CPPFLAGS="${package_var_name}_CPPFLAGS"
-  local arg flag
-  for arg in "CPPFLAGS=$CPPFLAGS ${!PACKAGE_CPPFLAGS}" ${CONFIGURE_OPTS} ${!PACKAGE_CONFIGURE_OPTS} "${!PACKAGE_CONFIGURE_OPTS_ARRAY}"; do
+  local -a cppflags_sources=()
+  local -a configure_opts=()
+  local -a flags=()
+  local arg src flag include_dir header i
+
+  if [ -n "$CPPFLAGS" ]; then
+    cppflags_sources[${#cppflags_sources[@]}]="$CPPFLAGS"
+  fi
+  if [ -n "${!PACKAGE_CPPFLAGS}" ]; then
+    cppflags_sources[${#cppflags_sources[@]}]="${!PACKAGE_CPPFLAGS}"
+  fi
+
+  collect_configure_opts configure_opts "$package_var_name" || return 1
+  for arg in ${configure_opts[@]+"${configure_opts[@]}"}; do
     if [[ "$arg" == "CPPFLAGS="* ]]; then
-      for flag in ${arg##CPPFLAGS=}; do
-        if [[ "$flag" == "-I"* ]]; then
-          local header
-          for header in "$@"; do
-            if [ -e "${flag##-I}/${header#/}" ]; then
-              return 0
-            fi
-          done
+      cppflags_sources[${#cppflags_sources[@]}]="${arg#CPPFLAGS=}"
+    fi
+  done
+
+  for src in ${cppflags_sources[@]+"${cppflags_sources[@]}"}; do
+    parse_flags flags "$src" || return 1
+    i=0
+    while [ "$i" -lt "${#flags[@]}" ]; do
+      flag="${flags[$i]}"
+      i=$((i + 1))
+      include_dir=""
+      if [ "$flag" = "-I" ]; then
+        if [ "$i" -lt "${#flags[@]}" ]; then
+          include_dir="${flags[$i]}"
+          i=$((i + 1))
         fi
-      done
+      elif [[ "$flag" == "-I"* ]]; then
+        include_dir="${flag#-I}"
+      fi
+      if [ -n "$include_dir" ]; then
+        for header in "$@"; do
+          if [ -e "${include_dir%/}/${header#/}" ]; then
+            return 0
+          fi
+        done
+      fi
+    done
+  done
+  return 1
+}
+
+cflags_has_isysroot() {
+  local -a cflags_sources=()
+  local -a configure_opts=()
+  local -a cflags=()
+  local arg src
+
+  if [ -n "$CFLAGS" ]; then
+    cflags_sources[${#cflags_sources[@]}]="$CFLAGS"
+  fi
+  if [ -n "$PYTHON_CFLAGS" ]; then
+    cflags_sources[${#cflags_sources[@]}]="$PYTHON_CFLAGS"
+  fi
+  if collect_configure_opts configure_opts PYTHON; then
+    for arg in ${configure_opts[@]+"${configure_opts[@]}"}; do
+      if [[ "$arg" == "CFLAGS="* ]]; then
+        cflags_sources[${#cflags_sources[@]}]="${arg#CFLAGS=}"
+      fi
+    done
+  fi
+
+  for src in ${cflags_sources[@]+"${cflags_sources[@]}"}; do
+    if parse_flags cflags "$src"; then
+      if flags_match cflags '-isysroot' '-isysroot?*'; then
+        return 0
+      fi
     fi
   done
   return 1
@@ -1719,14 +2087,13 @@ configured_with_package_dir() {
 # `python-config` ignores LDFLAGS envvar. Adding to LIBS is the only way to add extra stuff
 # to `python-config --ldflags` output
 append_ldflags_libs() {
-  local args="$1"
-  export LDFLAGS="${LDFLAGS:+$LDFLAGS }$args"
-  export LIBS="${LIBS:+${LIBS% } }$args"
+  append_flags LDFLAGS "$@"
+  LIBS="${LIBS% }"
+  append_flags LIBS "$@"
 }
 prepend_ldflags_libs() {
-  local args="$1"
-  export LDFLAGS="$args${LDFLAGS:+ $LDFLAGS}"
-  export LIBS="$args${LIBS:+ $LIBS}"
+  prepend_flags LDFLAGS "$@"
+  prepend_flags LIBS "$@"
 }
 
 use_homebrew() {
@@ -1736,11 +2103,13 @@ use_homebrew() {
   if command -v brew &>/dev/null; then
     local brew_prefix="$(brew --prefix 2>/dev/null || true)"
     # /usr/local/lib:/usr/lib is the default library search path
-    if [[ -n $brew_prefix && ( ( $brew_prefix != "/usr" && $brew_prefix != "/usr/local" )
-        #when -isysroot is passed to Apple CLang, /usr/(local) are excluded from the default search path
-        || ( is_mac && osx_using_default_compiler && $CFLAGS =~ (^|\ )-isysroot\  ) ) ]]; then
-      export CPPFLAGS="${CPPFLAGS:+$CPPFLAGS }-I${brew_prefix}/include"
-      append_ldflags_libs "-L${brew_prefix}/lib -Wl,-rpath,${brew_prefix}/lib"
+    if [[ -n "$brew_prefix" ]] && {
+      [[ "$brew_prefix" != "/usr" && "$brew_prefix" != "/usr/local" ]] ||
+      # when -isysroot is passed to Apple Clang, /usr(/local) are excluded from the default search path
+      { is_mac && osx_using_default_compiler && cflags_has_isysroot; }
+    }; then
+      append_flags CPPFLAGS "-I${brew_prefix}/include"
+      append_ldflags_libs "-L${brew_prefix}/lib" "-Wl,-rpath,${brew_prefix}/lib"
       lock_in homebrew
     fi
   fi
@@ -1751,8 +2120,8 @@ use_macports() {
   local port_location="$(command -v port)"
   if [ -n "$port_location" ]; then
     local prefix="${port_location%/bin/port}"
-    export CPPFLAGS="-I${prefix}/include${CPPFLAGS:+ $CPPFLAGS}"
-    prepend_ldflags_libs "-L${prefix}/lib -Wl,-rpath,${prefix}/lib"
+    prepend_flags CPPFLAGS "-I${prefix}/include"
+    prepend_ldflags_libs "-L${prefix}/lib" "-Wl,-rpath,${prefix}/lib"
     export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
     lock_in macports
   fi
@@ -1773,8 +2142,9 @@ use_homebrew_yaml() {
   local libdir="$(brew --prefix libyaml 2>/dev/null || true)"
   if [ -d "$libdir" ]; then
     echo "python-build: use libyaml from homebrew"
-    export CPPFLAGS="-I$libdir/include${CPPFLAGS:+ $CPPFLAGS}"
-    export LDFLAGS="-L$libdir/lib${LDFLAGS:+ ${LDFLAGS% }}"
+    prepend_flags CPPFLAGS "-I${libdir}/include"
+    LDFLAGS="${LDFLAGS% }"
+    prepend_flags LDFLAGS "-L${libdir}/lib"
     lock_in homebrew
   else
     return 1
@@ -1814,8 +2184,8 @@ use_freebsd_pkg() {
       # XXX: As a side effect, this would pick up any other libs from Ports
       # that are searched via compiler
       if pkg info -e readline || pkg info -e sqlite3; then
-        export CPPFLAGS="${CPPFLAGS:+$CPPFLAGS }-I/usr/local/include"
-        export LDFLAGS="${LDFLAGS:+$LDFLAGS }-L/usr/local/lib -Wl,-rpath,/usr/local/lib"
+        append_flags CPPFLAGS "-I/usr/local/include"
+        append_flags LDFLAGS "-L/usr/local/lib" "-Wl,-rpath,/usr/local/lib"
       fi
     fi
   fi
@@ -1843,8 +2213,8 @@ use_homebrew_readline() {
     local libdir="$(brew --prefix readline 2>/dev/null || true)"
     if [ -d "$libdir" ]; then
       echo "python-build: use readline from homebrew"
-      export CPPFLAGS="-I$libdir/include${CPPFLAGS:+ $CPPFLAGS}"
-      export LDFLAGS="-L$libdir/lib${LDFLAGS:+ $LDFLAGS}"
+      prepend_flags CPPFLAGS "-I${libdir}/include"
+      prepend_flags LDFLAGS "-L${libdir}/lib"
       lock_in homebrew
     else
       return 1
@@ -1869,8 +2239,8 @@ use_homebrew_ncurses() {
   local libdir="$(brew --prefix ncurses 2>/dev/null || true)"
   if [ -d "$libdir" ]; then
     echo "python-build: use ncurses from homebrew"
-    export CPPFLAGS="-I$libdir/include${CPPFLAGS:+ $CPPFLAGS}"
-    export LDFLAGS="-L$libdir/lib${LDFLAGS:+ $LDFLAGS}"
+    prepend_flags CPPFLAGS "-I${libdir}/include"
+    prepend_flags LDFLAGS "-L${libdir}/lib"
     lock_in homebrew
   else
     return 1
@@ -1925,8 +2295,8 @@ build_package_mac_readline() {
   READLINE_PREFIX_PATH="${PREFIX_PATH}/readline"
 
   # Tell Python to use this readline for its extension.
-  export CPPFLAGS="-I${READLINE_PREFIX_PATH}/include${CPPFLAGS:+ $CPPFLAGS}"
-  export LDFLAGS="-L${READLINE_PREFIX_PATH}/lib${LDFLAGS:+ $LDFLAGS}"
+  prepend_flags CPPFLAGS "-I${READLINE_PREFIX_PATH}/include"
+  prepend_flags LDFLAGS "-L${READLINE_PREFIX_PATH}/lib"
 
   # Make sure pkg-config finds our build first.
   export PKG_CONFIG_PATH="${READLINE_PREFIX_PATH}/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
@@ -1935,11 +2305,9 @@ build_package_mac_readline() {
 }
 
 configured_with_openssl() {
-  local arg
-  for arg in ${CONFIGURE_OPTS} ${PYTHON_CONFIGURE_OPTS} "${PYTHON_CONFIGURE_OPTS_ARRAY[@]}"; do
-    [[ "$arg" =~ ^--with-openssl(=|$) ]] && return 0
-  done
-  return 1
+  local -a configure_opts=()
+  collect_configure_opts configure_opts PYTHON || return 1
+  flags_match configure_opts '--with-openssl' '--with-openssl=*'
 }
 
 has_broken_mac_openssl() {
@@ -1983,8 +2351,8 @@ use_homebrew_openssl() {
       if [[ -n $PYTHON_BUILD_CONFIGURE_WITH_OPENSSL_RPATH ]]; then
         package_option python configure --with-openssl-rpath="${ssldir}/lib"
       fi
-      export CPPFLAGS="-I${ssldir}/include ${CPPFLAGS:+ $CPPFLAGS}"
-      export LDFLAGS="-L${ssldir}/lib -Wl,-rpath,${ssldir}/lib${LDFLAGS:+ $LDFLAGS}"
+      prepend_flags CPPFLAGS "-I${ssldir}/include"
+      prepend_flags LDFLAGS "-L${ssldir}/lib" "-Wl,-rpath,${ssldir}/lib"
 
 
       export PKG_CONFIG_PATH="$ssldir/lib/pkgconfig/:${PKG_CONFIG_PATH}"
@@ -2029,8 +2397,8 @@ build_package_mac_openssl() {
     # https://bugs.python.org/issue21541
     package_option python configure --with-openssl="${OPENSSL_PREFIX_PATH}"
   else
-    export CPPFLAGS="-I${OPENSSL_PREFIX_PATH}/include ${CPPFLAGS:+ $CPPFLAGS}"
-    export LDFLAGS="-L${OPENSSL_PREFIX_PATH}/lib${LDFLAGS:+ $LDFLAGS}"
+    prepend_flags CPPFLAGS "-I${OPENSSL_PREFIX_PATH}/include"
+    prepend_flags LDFLAGS "-L${OPENSSL_PREFIX_PATH}/lib"
   fi
 
   # Make sure pkg-config finds our build first.
@@ -2118,8 +2486,8 @@ use_homebrew_zlib() {
   local brew_zlib="$(brew --prefix zlib 2>/dev/null || true)"
   if [ -d "$brew_zlib" ]; then
     echo "python-build: use zlib from homebrew"
-    export CPPFLAGS="-I${brew_zlib}/include${CPPFLAGS:+ ${CPPFLAGS}}"
-    export LDFLAGS="-L${brew_zlib}/lib${LDFLAGS:+ ${LDFLAGS}}"
+    prepend_flags CPPFLAGS "-I${brew_zlib}/include"
+    prepend_flags LDFLAGS "-L${brew_zlib}/lib"
     lock_in homebrew
     rc=0
   fi
@@ -2143,10 +2511,10 @@ use_xcode_sdk_zlib() {
   # it's explicitly specified with -isysroot
 
   #distutils.unixcompiler and setup.py specifically search CFLAGS for "-isysroot"
-  export CFLAGS="${CFLAGS:+$CFLAGS }-isysroot ${sdkroot}"
+  append_flags CFLAGS -isysroot "${sdkroot}"
   #while one can get away with adding it just to CFLAGS, this may cause linker failures
   #if XCode is for a different major MacOS version (e.g. reported for XCode 12.4 on MacOS 10.15)
-  export LDFLAGS="${LDFLAGS:+$LDFLAGS }-isysroot ${sdkroot}"
+  append_flags LDFLAGS -isysroot "${sdkroot}"
   return 0
 }
 
@@ -2206,7 +2574,9 @@ use_homebrew_tcltk() {
       else
         package_option python configure --with-tcltk-includes="$tcltk_includes"
         package_option python configure --with-tcltk-libs="$tcltk_libs"
-        [[ -n $tcltk_cflags ]] && export CFLAGS="${tcltk_cflags}${CFLAGS:+ $CFLAGS}"
+        if [[ -n "$tcltk_cflags" ]]; then
+          prepend_flags CFLAGS "$tcltk_cflags"
+        fi
       fi
       #set in either case as a failsafe
       export PKG_CONFIG_PATH="${tcltk_prefix}/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
@@ -2218,55 +2588,17 @@ use_homebrew_tcltk() {
   return 1
 }
 
-# FIXME: this function is a workaround for #1125
-# once fixed, it should be removed.
-# if tcltk_ops_flag is in PYTHON_CONFIGURE_OPTS, use user provided tcltk
-use_custom_tcltk() {
-  local tcltk_ops="$(get_tcltk_flag_from "$PYTHON_CONFIGURE_OPTS")"
-
-  if [[ -z "$tcltk_ops" ]]; then
-    return 1
+configured_with_tcltk() {
+  if [[ -n "${TCLTK_CFLAGS}${TCLTK_LIBS}" ]]; then
+    return 0
   fi
-  local tcltk_ops_flag="--with-tcltk-libs="
-  # get tcltk libs
-  local tcltk_libs="${tcltk_ops//$tcltk_ops_flag/}"
-  # remove tcltk-flag from configure_opts
-  # this allows for weird input such as
-  # --with-tcltk-libs='    -L/custom-tcl-tk/lib -ltcl8.6 -ltk8.4  '
-  PYTHON_CONFIGURE_OPTS="${PYTHON_CONFIGURE_OPTS//"$tcltk_ops_flag"/}"
-  PYTHON_CONFIGURE_OPTS="${PYTHON_CONFIGURE_OPTS//$tcltk_libs/}"
-
-  # remove quotes, because there mess up compilations
-  PYTHON_CONFIGURE_OPTS="${PYTHON_CONFIGURE_OPTS//"''"/}"
-  PYTHON_CONFIGURE_OPTS="${PYTHON_CONFIGURE_OPTS//'""'/}"
-
-  echo "python-build: use tcl-tk from \$PYTHON_CONFIGURE_OPTS"
-  # echo "PYTHON_CONFIGURE_OPTS=${PYTHON_CONFIGURE_OPTS}"
-  package_option python configure --with-tcltk-libs="${tcltk_libs}"
-  # IFS="$OLDIFS"
-}
-
-# FIXME: this function is a workaround for #1125
-# once fixed, it should be removed.
-# Get tcltk-flag and options from `$1`
-# expects one argument containing a string of configure opts, eg. `PYTHON_CONFIGURE_OPTS`
-# returns tcl_tk flag or an empty string if nothing was found.
-get_tcltk_flag_from() {
-  IFS=$'\n'
-  # parse input string into array
-  local opts_arr=( $(xargs -n1 <<<"$1") )
-
-  # iterate through `opts_arr`, break if `--with-tcltk-libs=` was found.
-  for opts in ${opts_arr[@]}; do
-    # `--with-tcltk-libs=` must be the prefix.
-    if [[ "$opts" == "--with-tcltk-libs="* ]]; then
-      # return
-      echo "$opts"
-      break
-    fi
-  done
-
-  IFS="$OLDIFS"
+  local -a configure_opts=()
+  collect_configure_opts configure_opts PYTHON || return 1
+  flags_match configure_opts \
+    '--with-tcltk-libs' '--with-tcltk-libs=*' \
+    '--with-tcltk-includes' '--with-tcltk-includes=*' \
+    '--without-tk' \
+    'TCLTK_CFLAGS=*' 'TCLTK_LIBS=*'
 }
 
 # Since 3.12, CPython can add DWARF debug information in MacOS
@@ -2292,8 +2624,43 @@ build_package_enable_shared() {
 build_package_auto_tcltk() {
   if is_mac && [ ! -d /usr/include/X11 ]; then
     if [ -d /opt/X11/include ]; then
-      if [[ "$CPPFLAGS" != *-I/opt/X11/include* ]]; then
-        export CPPFLAGS="-I/opt/X11/include${CPPFLAGS:+ $CPPFLAGS}"
+      local has_x11_include=0
+      local -a cpp_sources=()
+      local -a configure_opts=()
+      local -a flags=()
+      local arg src i flag
+      if [ -n "$CPPFLAGS" ]; then
+        cpp_sources[${#cpp_sources[@]}]="$CPPFLAGS"
+      fi
+      if [ -n "$PYTHON_CPPFLAGS" ]; then
+        cpp_sources[${#cpp_sources[@]}]="$PYTHON_CPPFLAGS"
+      fi
+      collect_configure_opts configure_opts PYTHON || return 1
+      for arg in ${configure_opts[@]+"${configure_opts[@]}"}; do
+        if [[ "$arg" == "CPPFLAGS="* ]]; then
+          cpp_sources[${#cpp_sources[@]}]="${arg#CPPFLAGS=}"
+        fi
+      done
+      for src in ${cpp_sources[@]+"${cpp_sources[@]}"}; do
+        parse_flags flags "$src" || return 1
+        i=0
+        while [ "$i" -lt "${#flags[@]}" ]; do
+          flag="${flags[$i]}"
+          i=$((i + 1))
+          if [ "$flag" = "-I/opt/X11/include" ]; then
+            has_x11_include=1
+            break 2
+          elif [ "$flag" = "-I" ] && [ "$i" -lt "${#flags[@]}" ]; then
+            if [ "${flags[$i]}" = "/opt/X11/include" ]; then
+              has_x11_include=1
+              break 2
+            fi
+            i=$((i + 1))
+          fi
+        done
+      done
+      if [ "$has_x11_include" -eq 0 ]; then
+        prepend_flags CPPFLAGS "-I/opt/X11/include"
       fi
     else
       package_option python configure --without-tk
@@ -2323,7 +2690,9 @@ apply_patch() {
 
 
 build_package_symlink_version_suffix() {
-  if [[ "${PYTHON_CONFIGURE_OPTS_ARRAY[*]} $CONFIGURE_OPTS $PYTHON_CONFIGURE_OPTS" == *"--enable-framework"* ]]; then
+  local -a configure_opts=()
+  collect_configure_opts configure_opts PYTHON || return 1
+  if flags_match configure_opts '--enable-framework' '--enable-framework=*'; then
     if [ -e "${PREFIX_PATH}/bin" ]; then
       # Always create `bin` as symlink to framework path if the version was built with `--enable-framework` (#590)
       rm -rf "${PREFIX_PATH}/bin.orig"
@@ -2585,7 +2954,9 @@ build_package_ez_setup() {
       http get "${EZ_SETUP_URL}"
     fi
   } 1> "${ez_setup}"
-  log_and_run "${PYTHON_BIN}" "${ez_setup}" ${EZ_SETUP_OPTS} 1>&4 2>&1 || {
+  local -a ez_setup_opts=()
+  parse_flags ez_setup_opts "${EZ_SETUP_OPTS}" || return 1
+  log_and_run "${PYTHON_BIN}" "${ez_setup}" ${ez_setup_opts[@]+"${ez_setup_opts[@]}"} 1>&4 2>&1 || {
     echo "error: failed to install setuptools via ez_setup.py" >&2
     return 1
   }
@@ -2604,7 +2975,9 @@ build_package_get_pip() {
       http get "${GET_PIP_URL}"
     fi
   } 1> "${get_pip}"
-  log_and_run "${PYTHON_BIN}" -s "${get_pip}" ${GET_PIP_OPTS} 1>&4 2>&1 || {
+  local -a get_pip_opts=()
+  parse_flags get_pip_opts "${GET_PIP_OPTS}" || return 1
+  log_and_run "${PYTHON_BIN}" -s "${get_pip}" ${get_pip_opts[@]+"${get_pip_opts[@]}"} 1>&4 2>&1 || {
     echo "error: failed to install pip via get-pip.py" >&2
     return 1
   }
@@ -2696,7 +3069,7 @@ for option in "${OPTIONS[@]}"; do
   "g" | "debug" )
     DEBUG=true
     # Disable optimization (#808)
-    PYTHON_CFLAGS="-O0 ${PYTHON_CFLAGS}"
+    PYTHON_CFLAGS="-O0${PYTHON_CFLAGS:+ $PYTHON_CFLAGS}"
     ;;
   "4" | "ipv4")
     IPV4=true
@@ -2812,16 +3185,22 @@ if ! has_checksum_support compute_sha2 && ! [ -n "$PYTHON_BUILD_MIRROR_URL_SKIP_
   unset PYTHON_BUILD_MIRROR_URL
 fi
 
-ARIA2_OPTS="${PYTHON_BUILD_ARIA2_OPTS} ${IPV4+--disable-ipv6=true} ${IPV6+--disable-ipv6=false}"
-CURL_OPTS="${PYTHON_BUILD_CURL_OPTS} ${IPV4+--ipv4} ${IPV6+--ipv6}"
-WGET_OPTS="${PYTHON_BUILD_WGET_OPTS} ${IPV4+--inet4-only} ${IPV6+--inet6-only}"
+parse_flags ARIA2_OPTS "${PYTHON_BUILD_ARIA2_OPTS}" || exit 1
+ARIA2_OPTS+=(${IPV4+--disable-ipv6=true} ${IPV6+--disable-ipv6=false})
+parse_flags CURL_OPTS "${PYTHON_BUILD_CURL_OPTS}" || exit 1
+CURL_OPTS+=(${IPV4+--ipv4} ${IPV6+--ipv6})
+parse_flags WGET_OPTS "${PYTHON_BUILD_WGET_OPTS}" || exit 1
+WGET_OPTS+=(${IPV4+--inet4-only} ${IPV6+--inet6-only})
 
 # Add an option to build a debug version of Python (#11)
 if [ -n "$DEBUG" ]; then
   package_option python configure --with-pydebug
 fi
 
-if [[ "$CONFIGURE_OPTS $PYTHON_CONFIGURE_OPTS" != *"--enable-framework"* && "$CONFIGURE_OPTS $PYTHON_CONFIGURE_OPTS" != *"--disable-shared"* ]]; then
+collect_configure_opts _python_configure_opts PYTHON || exit 1
+if ! flags_match _python_configure_opts \
+     '--enable-framework' '--enable-framework=*' \
+     '--disable-shared' '--enable-shared=no'; then
   package_option python configure --enable-shared
 fi
 
@@ -2829,20 +3208,33 @@ fi
 package_option python configure --libdir="${PREFIX_PATH}/lib"
 
 # python-build: Set `RPATH` if `--enable-shared` was given (#65, #66, #82)
-if [[ "$CONFIGURE_OPTS $PYTHON_CONFIGURE_OPTS ${PYTHON_CONFIGURE_OPTS_ARRAY[@]}" == *"--enable-shared"* ]]; then
+collect_configure_opts _python_configure_opts PYTHON || exit 1
+if flags_match _python_configure_opts '--enable-shared' '--enable-shared=yes'; then
   # The ld on Darwin embeds the full paths to each dylib by default
-  if [[ "$LDFLAGS" != *"-rpath="* ]] ; then
+  _ldflags=()
+  parse_flags -a _ldflags "$LDFLAGS" || exit 1
+  parse_flags -a _ldflags "$PYTHON_LDFLAGS" || exit 1
+  for _arg in ${_python_configure_opts[@]+"${_python_configure_opts[@]}"}; do
+    if [[ "$_arg" == "LDFLAGS="* ]]; then
+      parse_flags -a _ldflags "${_arg#LDFLAGS=}" || exit 1
+    fi
+  done
+  if ! flags_match _ldflags '*-rpath=*'; then
     prepend_ldflags_libs "-Wl,-rpath,${PREFIX_PATH}/lib"
   fi
+  unset _ldflags _arg
 fi
 
 # python-build: Set `RPATH` if --shared` was given for PyPy (#244)
-if [[ "$PYPY_OPTS" == *"--shared"* ]]; then
+parse_flags _pypy_opts "$PYPY_OPTS" || exit 1
+if flags_match _pypy_opts '--shared'; then
   prepend_ldflags_libs "-Wl,-rpath=${PREFIX_PATH}/lib"
 fi
+unset _pypy_opts
 
 # Add support for framework installation (`--enable-framework`) of CPython (#55, #99)
-if [[ "$CONFIGURE_OPTS $PYTHON_CONFIGURE_OPTS" == *"--enable-framework"* ]]; then
+collect_configure_opts _python_configure_opts PYTHON || exit 1
+if flags_match _python_configure_opts '--enable-framework' '--enable-framework=*'; then
   if ! is_mac; then
     echo "python-build: framework installation is not supported outside of MacOS." >&2
     exit 1
@@ -2861,27 +3253,23 @@ if [[ "$CONFIGURE_OPTS $PYTHON_CONFIGURE_OPTS" == *"--enable-framework"* ]]; the
   # the `/Library/Frameworks` suffix makes CPython build install apps under prefix rather than into /Applications (#1003)
   package_option python configure --enable-framework="${PREFIX_PATH}/Library/Frameworks"
 
-  #FIXME: doesn't properly handle paths with spaces. Fix by parsing *OPTS into arrays.
-  CONFIGURE_OPTS="${CONFIGURE_OPTS//--enable-framework?(=*([^ ]))?( )/}";
-  CONFIGURE_OPTS="${CONFIGURE_OPTS% }"
-  PYTHON_CONFIGURE_OPTS="${PYTHON_CONFIGURE_OPTS//--enable-framework?(=*([^ ]))?( )/}";
-  PYTHON_CONFIGURE_OPTS="${PYTHON_CONFIGURE_OPTS% }"
+  filter_flag_var CONFIGURE_OPTS '--enable-framework' '--enable-framework=*' || exit 1
+  filter_flag_var PYTHON_CONFIGURE_OPTS '--enable-framework' '--enable-framework=*' || exit 1
 fi
 
 # Build against universal SDK
-if [[ "$CONFIGURE_OPTS $PYTHON_CONFIGURE_OPTS" == *"--enable-universalsdk"* ]]; then
+collect_configure_opts _python_configure_opts PYTHON || exit 1
+if flags_match _python_configure_opts '--enable-universalsdk' '--enable-universalsdk=*'; then
   if ! is_mac; then
     echo "python-build: universal installation is not supported outside of MacOS." >&2
     exit 1
   fi
   package_option python configure --enable-universalsdk=/
-  #FIXME: doesn't properly handle paths with spaces. Fix by parsing *OPTS into arrays.
-  CONFIGURE_OPTS="${CONFIGURE_OPTS//--enable-universalsdk?(=*([^ ]))?( )/}"
-  CONFIGURE_OPTS="${CONFIGURE_OPTS% }"
-  PYTHON_CONFIGURE_OPTS="${PYTHON_CONFIGURE_OPTS//--enable-universalsdk?(=*([^ ]))?( )/}"
-  PYTHON_CONFIGURE_OPTS="${PYTHON_CONFIGURE_OPTS% }"
+  filter_flag_var CONFIGURE_OPTS '--enable-universalsdk' '--enable-universalsdk=*' || exit 1
+  filter_flag_var PYTHON_CONFIGURE_OPTS '--enable-universalsdk' '--enable-universalsdk=*' || exit 1
 
-  if [[ "$CONFIGURE_OPTS $PYTHON_CONFIGURE_OPTS" != *"--with-universal-archs"* ]]; then
+  collect_configure_opts _python_configure_opts PYTHON || exit 1
+  if ! flags_match _python_configure_opts '--with-universal-archs' '--with-universal-archs=*'; then
     # in CPython's configure.ac, --with-universal-archs defaults to 'intel' which means i386 + x86_64
     # since 2.7.5 and 3.3.0 -- i.e. in all non-EOL versions
     # Apple Silicon cannot build these, in it, it rather makes sense to default to Universal2 binaries
@@ -2892,7 +3280,8 @@ if [[ "$CONFIGURE_OPTS $PYTHON_CONFIGURE_OPTS" == *"--enable-universalsdk"* ]]; 
 fi
 
 # Compile with `--enable-unicode=ucs4` by default (#257)
-if [[ "$PYTHON_CONFIGURE_OPTS" != *"--enable-unicode="* ]]; then
+collect_configure_opts _python_configure_opts PYTHON || exit 1
+if ! flags_match _python_configure_opts '--enable-unicode=*'; then
   if ! is_mac; then
     # Skip specifying `--enable-unicode` for CPython 3.3+ (#912)
     case "${DEFINITION_PATH##*/}" in
@@ -2905,6 +3294,7 @@ if [[ "$PYTHON_CONFIGURE_OPTS" != *"--enable-unicode="* ]]; then
     esac
   fi
 fi
+unset _python_configure_opts
 
 # Unset `PIP_REQUIRE_VENV` during build (#216)
 unset PIP_REQUIRE_VENV
@@ -3028,7 +3418,7 @@ if [ -n "$VERBOSE" ]; then
 fi
 
 prepend_ldflags_libs "-L${PREFIX_PATH}/lib"
-export CPPFLAGS="-I${PREFIX_PATH}/include${CPPFLAGS:+ $CPPFLAGS}"
+prepend_flags CPPFLAGS "-I${PREFIX_PATH}/include"
 
 unset PYTHONHOME
 unset PYTHONPATH

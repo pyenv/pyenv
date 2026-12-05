@@ -206,6 +206,22 @@ You can set certain environment variables to control the build process.
 * `<PACKAGE>_CONFIGURE_OPTS`, `<PACKAGE>_MAKE_OPTS`, `<PACKAGE>_MAKE_INSTALL_OPTS`, `<PACKAGE>_MAKE_INSTALL_TARGET` allow
   you to specify configure and make options for building `<package>` (same as above). "Make install target" would replace "`install`" in the `make install` invocation.
 
+#### Flags quoting
+
+In `*FLAGS` and `*_OPTS` special environment variables, you can use POSIX shell style quoting and backslash-escaping
+to represent parts that contain whitespace and shell special characters (`\"`, `\\`, `\$`, \`, and `\<newline>`).
+Pyenv splits them into arrays to analyze them, respecting quoting as per above, and quotes parts that it adds
+if necessary.
+
+* Compilers (GCC/Clang) do not read `CFLAGS`/`CPPFLAGS`/`LDFLAGS` directly; these
+  variables are rather parsed by downstream build tools and passed to the compilers
+  as command line arguments.
+* GNU/BSD `make` executes recipes via `/bin/sh -c` (POSIX shell quoting).
+* Autoconf `./configure` runs compiler/linker checks via `eval` (POSIX shell).
+* CPython `sysconfig`/`distutils` splits flag vars with `shlex.split(posix=True)`.
+* Compiler `@file` response files (GNU `libiberty` `buildargv` / LLVM
+  `TokenizeGNUCommandLine`) also support single/double quotes and backslashes.
+
 ### Applying patches to Python before compiling
 
 Both `pyenv install` and `python-build` support the `--patch` (`-p`) flag that

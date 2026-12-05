@@ -418,6 +418,68 @@ PYTHON_CONFIGURE_OPTS_ARRAY=(--enable-shared --libdir=${BATS_TEST_TMPDIR}/instal
 EOS
 }
 
+@test "enable framework filters quoted path with spaces and keeps other options" {
+  stub uname '-s : echo Darwin'
+  stub sw_vers '-productVersion : echo 10.10'
+
+  PYTHON_CONFIGURE_OPTS="--enable-framework='/my path/Frameworks' --with-tcltk-libs='-L/a b/lib -ltcl8.6 -ltk8.6' --with-lto" \
+    TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'OUT'
+echo "PYTHON_CONFIGURE_OPTS_ARRAY=(${PYTHON_CONFIGURE_OPTS_ARRAY[@]})"
+parse_flags remaining "$PYTHON_CONFIGURE_OPTS"
+printf 'remaining(%d)\n' "${#remaining[@]}"
+for a in "${remaining[@]}"; do printf '[%s]\n' "$a"; done
+OUT
+  assert_success
+  assert_output <<EOS
+PYTHON_CONFIGURE_OPTS_ARRAY=(--libdir=${BATS_TEST_TMPDIR}/install/lib --enable-framework=${BATS_TEST_TMPDIR}/install/Library/Frameworks)
+remaining(2)
+[--with-tcltk-libs=-L/a b/lib -ltcl8.6 -ltk8.6]
+[--with-lto]
+EOS
+}
+
+@test "enable universalsdk filters quoted path with spaces in CONFIGURE_OPTS" {
+  stub uname '-s : echo Darwin'
+  stub sw_vers '-productVersion : echo 11.7'
+
+  CONFIGURE_OPTS="--enable-universalsdk='/Library/My SDKs/MacOSX.sdk' --with-universal-archs='universal2' --with-lto" \
+    TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'OUT'
+echo "PYTHON_CONFIGURE_OPTS_ARRAY=(${PYTHON_CONFIGURE_OPTS_ARRAY[@]})"
+parse_flags remaining "$CONFIGURE_OPTS"
+printf 'remaining(%d)\n' "${#remaining[@]}"
+for a in "${remaining[@]}"; do printf '[%s]\n' "$a"; done
+OUT
+  assert_success
+  assert_output <<EOS
+PYTHON_CONFIGURE_OPTS_ARRAY=(--enable-shared --libdir=${BATS_TEST_TMPDIR}/install/lib --enable-universalsdk=/)
+remaining(2)
+[--with-universal-archs=universal2]
+[--with-lto]
+EOS
+}
+
+@test "unmatched quote in PYTHON_CONFIGURE_OPTS fails fast" {
+  PYTHON_CONFIGURE_OPTS="--with-lto 'unclosed" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'OUT'
+echo "should not reach definition"
+OUT
+  assert_failure
+  assert_output_contains "unmatched quote"
+}
+
+@test "enable custom unicode configuration in CONFIGURE_OPTS" {
+  stub uname '-s : echo Linux'
+
+  CONFIGURE_OPTS="--enable-unicode=ucs2" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_with_name --name="2.7.18" <<'OUT'
+printf '%s\n' "${PYTHON_CONFIGURE_OPTS_ARRAY[@]}"
+OUT
+  assert_success
+  assert_output <<OUT
+--enable-shared
+--libdir=${INSTALL_ROOT}/lib
+OUT
+  unstub uname
+}
+
 @test "enable custom unicode configuration" {
   cached_tarball "Python-3.6.2"
 
