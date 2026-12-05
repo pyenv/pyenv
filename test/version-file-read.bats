@@ -89,6 +89,12 @@ IN
   assert_failure "pyenv: invalid version \`..' ignored in \`my-version'"
 }
 
+@test "skips \`.' relative path pointing to versions root" {
+  echo '.' > my-version
+  run pyenv-version-file-read my-version
+  assert_failure "pyenv: invalid version \`.' ignored in \`my-version'"
+}
+
 @test "skips glob path traversal" {
   cat > my-version <<'IN'
 ../*
@@ -115,4 +121,27 @@ OUT
   echo -n "${venv}" > my-version
   run pyenv-version-file-read my-version
   assert_failure
+}
+
+@test "skips absolute paths even when pointing inside versions" {
+  mkdir -p "${PYENV_ROOT}/versions/3.12.0"
+  echo "${PYENV_ROOT}/versions/3.12.0" > my-version
+  run pyenv-version-file-read my-version
+  assert_failure "pyenv: invalid version \`${PYENV_ROOT}/versions/3.12.0' ignored in \`my-version'"
+}
+
+@test "allows relative paths within versions when PYENV_ROOT has trailing slash" {
+  venv=3.10.3/envs/test
+  mkdir -p "${PYENV_ROOT}/versions/${venv}"
+  echo -n "${venv}" > my-version
+  PYENV_ROOT="${PYENV_ROOT}/" run pyenv-version-file-read my-version
+  assert_success "${venv}"
+}
+
+@test "allows relative paths within versions when PYENV_ROOT is not normalized" {
+  venv=3.10.3/envs/test
+  mkdir -p "${PYENV_ROOT}/versions/${venv}"
+  echo -n "${venv}" > my-version
+  PYENV_ROOT="${PYENV_ROOT}/versions/.." run pyenv-version-file-read my-version
+  assert_success "${venv}"
 }
