@@ -210,11 +210,11 @@ You can set certain environment variables to control the build process.
 
 In `*FLAGS` and `*_OPTS` special environment variables, you can use POSIX shell style quoting and backslash-escaping
 to represent parts that contain whitespace and shell special characters (`\"`, `\\`, `\$`, \`, and `\<newline>`).
-Pyenv splits them into arrays to manipulate them, respecting quoting as per above, and then combines them back
-with quoting as necessary to pass to build tools.
+Pyenv splits them into arrays to analyze them, respecting quoting as per above, and quotes parts that it adds
+if necessary.
 
 * Compilers (GCC/Clang) do not read `CFLAGS`/`CPPFLAGS`/`LDFLAGS` directly; these
-  variables are rather parsed by downstream build tools and passed to the compiles
+  variables are rather parsed by downstream build tools and passed to the compilers
   as command line arguments.
 * GNU/BSD `make` executes recipes via `/bin/sh -c` (POSIX shell quoting).
 * Autoconf `./configure` runs compiler/linker checks via `eval` (POSIX shell).
