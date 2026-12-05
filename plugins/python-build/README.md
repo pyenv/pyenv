@@ -218,7 +218,7 @@ if necessary.
   as command line arguments.
 * GNU/BSD `make` executes recipes via `/bin/sh -c` (POSIX shell quoting).
 * Autoconf `./configure` runs compiler/linker checks via `eval` (POSIX shell).
-* CPython sysconfig/distutils splits flag vars with `shlex.split(posix=True)`.
+* CPython `sysconfig`/`distutils` splits flag vars with `shlex.split(posix=True)`.
 * Compiler `@file` response files (GNU `libiberty` `buildargv` / LLVM
   `TokenizeGNUCommandLine`) also support single/double quotes and backslashes.
 
