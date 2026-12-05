@@ -1640,7 +1640,7 @@ build_package_pypy() {
 }
 
 build_package_pypy_builder() {
-  use_homebrew_openssl || use_macports_openssl || true
+  configured_with_openssl || use_homebrew_openssl || use_macports_openssl || true
   export PYTHON_BUILD_TCLTK_USE_PKGCONFIG=1
   use_homebrew_tcltk || true
   use_homebrew_ncurses || use_macports_ncurses || true
@@ -2307,7 +2307,11 @@ build_package_mac_readline() {
 configured_with_openssl() {
   local -a configure_opts=()
   collect_configure_opts configure_opts PYTHON || return 1
-  flags_match configure_opts '--with-openssl' '--with-openssl=*'
+  flags_match configure_opts \
+    '--with-openssl' '--with-openssl=*' \
+    '--with-openssl-dir' '--with-openssl-dir=*' \
+    '--with-openssl-include' '--with-openssl-include=*' \
+    '--with-openssl-lib' '--with-openssl-lib=*'
 }
 
 has_broken_mac_openssl() {

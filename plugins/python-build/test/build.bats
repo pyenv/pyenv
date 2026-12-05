@@ -912,6 +912,16 @@ OUT
     "package_option python configure '--with-openssl=$openssl_libdir'"
 }
 
+@test "explicit --with-openssl-dir in CONFIGURE_OPTS bypasses automatic selection" {
+  export CONFIGURE_OPTS="--with-openssl-dir=$BATS_TEST_TMPDIR/custom-openssl"
+  assert_explicit_openssl "$CONFIGURE_OPTS"
+}
+
+@test "explicit --with-openssl-include and --with-openssl-lib in CONFIGURE_OPTS bypass automatic selection" {
+  export CONFIGURE_OPTS="--with-openssl-include=$BATS_TEST_TMPDIR/custom-openssl/include --with-openssl-lib=$BATS_TEST_TMPDIR/custom-openssl/lib"
+  assert_explicit_openssl "$CONFIGURE_OPTS"
+}
+
 assert_standard_build_openssl_selection() {
   local manager="$1"
   local expected_opts="$2"
