@@ -80,7 +80,9 @@ if [ ! -d "$PYENV_DIR" ]; then
   abort "cannot change working directory to \`$PYENV_DIR'"
 fi
 
-PYENV_DIR=$(cd "$PYENV_DIR" && echo "$PWD")
+if [[ $PYENV_DIR != "$PWD" || $PYENV_DIR == *//* || $PYENV_DIR == */. || $PYENV_DIR == */.. || $PYENV_DIR == */./* || $PYENV_DIR == */../* || ( $PYENV_DIR != / && $PYENV_DIR == */ ) || ! -x $PYENV_DIR || -o physical ]]; then
+  PYENV_DIR=$(cd "$PYENV_DIR" && echo "$PWD")
+fi
 export PYENV_DIR
 
 
