@@ -108,6 +108,28 @@ pypy2.7-8.0.1
 !
 }
 
+@test "sort versions with more parts after a dash" {
+  create_stub pyenv-install <<!
+echo miniforge3-24.11.3-0
+echo miniforge3-24.11.3-2
+echo miniforge3-24.11.3-1
+echo miniconda3-3.12-24.11.1-0
+echo miniconda3-3.12-26.9.4-0
+echo miniconda3-3.12-26.9.4-1
+echo miniconda3-3.12-25.11.1-1
+!
+  run pyenv-latest -k miniforge3-24.11
+  assert_success
+  assert_output <<!
+miniforge3-24.11.3-2
+!
+  run pyenv-latest -k miniconda3-3.12
+  assert_success
+  assert_output <<!
+miniconda3-3.12-26.9.4-1
+!
+}
+
 create_prereleases_stub() {
   create_stub pyenv-versions <<!
 [[ " \$* " == *" --skip-envs "* ]] || {

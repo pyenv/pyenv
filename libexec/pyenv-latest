@@ -77,16 +77,16 @@ IFS=$'\n'
     done
 
     if [[ ${#matches[@]} -gt 1 ]]; then
-        # Compose a sorting key, followed by | and original value
+        # Compose a sorting key, followed by | and original value.
+        # Every '-' becomes a field separator, too: besides the one after the flavor name
+        # (pypy2.7-8.0.1), there can be a build number (miniforge3-24.11.3-2)
+        # and a Python version in front of the release (miniconda3-3.12-26.9.4-1).
+        # The padding keeps the original value out of the sort fields.
         matches=(\
             $(printf '%s\n' "${matches[@]}" \
               | awk \
-                '{ if (match($0,"^[[:alnum:].]+-"))
-                   { print substr($0,0,RLENGTH-1) "." substr($0,RLENGTH+1) "..|" $0; }
-                 else
-                   { print $0 "...|" $0; }
-                 }' \
-              | sort -t. -k1,1r -k 2,2nr -k 3,3nr -k4,4nr -k5,5nr -k6,6nr \
+                '{ key = $0; gsub("-", ".", key); print key "........|" $0; }' \
+              | sort -t. -k1,1r -k 2,2nr -k 3,3nr -k4,4nr -k5,5nr -k6,6nr -k7,7nr -k8,8nr \
               | cut -f2 -d $'|' \
             || true))
     fi
