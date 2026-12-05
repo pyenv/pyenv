@@ -180,9 +180,10 @@ EOF
   assert_success "${PYENV_ROOT}/versions/3.4.2/bin/python"
 }
 
-@test "finds an installed version without running pyenv-prefix" {
+@test "finds an installed version without running pyenv-prefix or basename" {
   create_alt_executable_in_version "3.4" "python"
   create_stub pyenv-prefix "exit 1"
+  create_stub basename "exit 1"
 
   PYENV_VERSION=3.4 run pyenv-which python
   assert_success "${PYENV_ROOT}/versions/3.4/bin/python"
@@ -210,6 +211,21 @@ exit
 
   PYENV_VERSION=3.4 run pyenv-which python
   assert_success "version=3.4.2"
+}
+
+@test "hooks see the final version after skipping an installed version" {
+  create_hook which echo.bash <<'SH'
+echo "version=$version"
+exit
+SH
+  create_alt_executable_in_version "3.4" "other-command"
+  create_alt_executable_in_version "3.5/envs/my env" "requested-command"
+
+  PYENV_VERSION='3.4:3.5/envs/my env///' run pyenv-which requested-command
+  assert_success "version=my env"
+
+  PYENV_VERSION=3.4 run pyenv-which unavailable-in-either-version
+  assert_success "version=system"
 }
 
 @test "skip advice suppresses error messages" {
