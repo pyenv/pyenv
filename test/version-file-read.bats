@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-load test_helpe
+load test_helper
 
 _setup() {
   mkdir -p "${PYENV_TEST_DIR}/myproject"
@@ -121,6 +121,13 @@ OUT
   echo -n "${venv}" > my-version
   run pyenv-version-file-read my-version
   assert_failure
+}
+
+@test "skips absolute paths even when pointing inside versions" {
+  mkdir -p "${PYENV_ROOT}/versions/3.12.0"
+  echo "${PYENV_ROOT}/versions/3.12.0" > my-version
+  run pyenv-version-file-read my-version
+  assert_failure "pyenv: invalid version \`${PYENV_ROOT}/versions/3.12.0' ignored in \`my-version'"
 }
 
 @test "allows relative paths within versions when PYENV_ROOT has trailing slash" {
