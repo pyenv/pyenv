@@ -252,6 +252,10 @@ $dir_/normal_program
 }
 
 @test "searches PATH for system version without spawning tr or sed when no custom shim paths are set" {
+  local var
+  for var in ${!_PYENV_SHIM_PATHS_@}; do
+    unset "$var"
+  done
   create_path_executable "kill-all-humans"
   create_executable "${PYENV_ROOT}/shims" "kill-all-humans"
   create_stub tr "exit 1"
