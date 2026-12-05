@@ -214,12 +214,12 @@ Pyenv splits them into arrays to manipulate them, respecting quoting as per abov
 with quoting as necessary to pass to build tools.
 
 - Compilers (GCC/Clang) do not read `CFLAGS`/`CPPFLAGS`/`LDFLAGS` directly; these
-  variables are parsed by downstream build tools and passed to the compiles
-  as command line arguments
+  variables are rather parsed by downstream build tools and passed to the compiles
+  as command line arguments.
 - GNU/BSD `make` executes recipes via `/bin/sh -c` (POSIX shell quoting).
 - Autoconf `./configure` runs compiler/linker checks via `eval` (POSIX shell).
 - CPython sysconfig/distutils splits flag vars with `shlex.split(posix=True)`.
-- Compiler `@file` response files (GNU `libiberty buildargv` / LLVM
+- Compiler `@file` response files (GNU `libiberty` `buildargv` / LLVM
   `TokenizeGNUCommandLine`) also support single/double quotes and backslashes.
 
 ### Applying patches to Python before compiling
