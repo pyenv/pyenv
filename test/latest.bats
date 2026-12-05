@@ -206,13 +206,20 @@ echo 3.14.2
   assert_success
   assert_output <<!
 --known
+--pre
 --prerelease
 !
 }
 
-@test "--prerelease resolves installed prereleases and excludes -dev, -src, -latest" {
+@test "--pre/--prerelease resolves installed prereleases and excludes -dev, -src, -latest" {
   create_prereleases_stub
   run pyenv-latest --prerelease 3.8
+  assert_success
+  assert_output <<!
+3.8.5rc2
+!
+
+  run pyenv-latest --pre 3.8
   assert_success
   assert_output <<!
 3.8.5rc2

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Summary: Print the latest installed or known version with the given prefix
-# Usage: pyenv latest [-k|--known] [--pre|--prerelease] <prefix>
+# Usage: pyenv latest [-k|--known] [--pre[release]] <prefix>
 #
 #   -k/--known         Select from all known versions instead of installed
 #   --pre/--prerelease Include prerelease versions (alpha, beta, rc)
@@ -15,6 +15,7 @@ set -f
 # Provide pyenv completions
 if [ "${1:-}" = "--complete" ]; then
   echo --known
+  echo --pre
   echo --prerelease
   exit
 fi
