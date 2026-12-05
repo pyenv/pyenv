@@ -2008,26 +2008,33 @@ configured_with_package_dir() {
   local package_var_name="$(capitalize "$1")"
   shift 1
   local PACKAGE_CPPFLAGS="${package_var_name}_CPPFLAGS"
-  local -a cppflags_sources=()
+  local PACKAGE_CFLAGS="${package_var_name}_CFLAGS"
+  local -a flag_sources=()
   local -a configure_opts=()
   local -a flags=()
   local arg src flag include_dir header i
 
   if [ -n "$CPPFLAGS" ]; then
-    cppflags_sources[${#cppflags_sources[@]}]="$CPPFLAGS"
+    flag_sources[${#flag_sources[@]}]="$CPPFLAGS"
   fi
   if [ -n "${!PACKAGE_CPPFLAGS}" ]; then
-    cppflags_sources[${#cppflags_sources[@]}]="${!PACKAGE_CPPFLAGS}"
+    flag_sources[${#flag_sources[@]}]="${!PACKAGE_CPPFLAGS}"
+  fi
+  if [ -n "$CFLAGS" ]; then
+    flag_sources[${#flag_sources[@]}]="$CFLAGS"
+  fi
+  if [ -n "${!PACKAGE_CFLAGS}" ]; then
+    flag_sources[${#flag_sources[@]}]="${!PACKAGE_CFLAGS}"
   fi
 
   collect_configure_opts configure_opts "$package_var_name" || return 1
   for arg in ${configure_opts[@]+"${configure_opts[@]}"}; do
-    if [[ "$arg" == "CPPFLAGS="* ]]; then
-      cppflags_sources[${#cppflags_sources[@]}]="${arg#CPPFLAGS=}"
+    if [[ "$arg" == "CPPFLAGS="* || "$arg" == "CFLAGS="* ]]; then
+      flag_sources[${#flag_sources[@]}]="${arg#*=}"
     fi
   done
 
-  for src in ${cppflags_sources[@]+"${cppflags_sources[@]}"}; do
+  for src in ${flag_sources[@]+"${flag_sources[@]}"}; do
     parse_flags flags "$src" || return 1
     i=0
     while [ "$i" -lt "${#flags[@]}" ]; do
