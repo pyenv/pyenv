@@ -2,7 +2,7 @@
 #
 # Summary: Install a Python version using python-build
 #
-# Usage: pyenv install [-f] [-kvp] [--pre|--prerelease] <version>[:<alias>]...
+# Usage: pyenv install [-f] [-kvp] [--pre[release]] <version>[:<alias>]...
 #        pyenv install [-f] [-kvp] <definition-file>[:<alias>]
 #        pyenv install -l|--list [--bare]
 #        pyenv install --version
