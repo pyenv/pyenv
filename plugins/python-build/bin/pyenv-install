@@ -50,6 +50,7 @@ if [ "$1" = "--complete" ]; then
   echo --list
   echo --force
   echo --skip-existing
+  echo --pre
   echo --prerelease
   echo --keep
   echo --patch
