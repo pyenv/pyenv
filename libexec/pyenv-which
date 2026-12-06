@@ -109,6 +109,9 @@ IFS=$'\n' scripts=(`pyenv-hooks which`)
 IFS="$OLDIFS"
 
 # Resolve $version for hooks
+# If the search failed, it may not make much sense (it's the last version tried)
+# but hook may expect it anyway.
+# XXX: pass '' if the search failed?
 if [[ -n ${scripts[0]:-} && -n $version_path ]]; then
   version="$(basename "$version_path")"
 fi
