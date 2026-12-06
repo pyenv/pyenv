@@ -52,6 +52,7 @@ This project was forked from [rbenv](https://github.com/rbenv/rbenv) and
 * **[Usage](#usage)**
   * [Install additional Python versions](#install-additional-python-versions)
     * [Prefix auto-resolution to the latest version](#prefix-auto-resolution-to-the-latest-version)
+    * [Free-threaded CPython builds](#free-threaded-cpython-builds)
     * [Python versions with extended support](#python-versions-with-extended-support)
   * [Switch between Python versions](#switch-between-python-versions)
     * [Making multiple versions available](#making-multiple-versions-available)
@@ -299,6 +300,36 @@ pyenv global 3.10
 You can run [`pyenv latest -k <prefix>`](COMMANDS.md#pyenv-latest) to see how `pyenv install` would resolve a specific prefix, or [`pyenv latest <prefix>`](COMMANDS.md#pyenv-latest) to see how other subcommands would resolve it.
 
 See the [`pyenv latest` documentation](COMMANDS.md#pyenv-latest) for details.
+
+----
+
+#### Free-threaded CPython builds
+
+Since 3.13, CPython offers two interpreter build types: regular and
+[free-threaded](https://docs.python.org/3/howto/free-threading-python.html).
+Pyenv offers them separately
+(see [#3015](https://github.com/pyenv/pyenv/issues/3015) for the rationale),
+with free-threaded versions having the "`t`" suffix:
+
+```sh
+pyenv install 3.14.0t
+```
+    
+[Automatic prefix resolution](#prefix-auto-resolution-to-the-latest-version) takes this into account, resolving values
+with the `t` suffix to the corresponding latest free-threaded version:
+
+```sh
+# (the output is just an example and depends on your Pyenv version)
+
+$ pyenv latest -k 3.14t
+3.14.10t
+    
+$ pyenv latest -k 3t
+3.15.2t
+```
+
+In a free-threaded installation, both `python3.14` and `python3.14t` executables
+are the free-threaded build; there's no regular interpreter.
 
 ----
 
