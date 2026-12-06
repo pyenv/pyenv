@@ -3417,7 +3417,11 @@ if [ -n "$VERBOSE" ]; then
   trap "kill $TAIL_PID" SIGINT SIGTERM EXIT
 fi
 
-prepend_ldflags_libs "-L${PREFIX_PATH}/lib"
+# Add `${PREFIX_PATH}/lib` to LIBS rather than LDFLAGS so it appears after
+# `-L.` in CPython's link commands and cannot shadow the newly built libpython
+# when reinstalling over an existing prefix (#3051), while still being included
+# in configure checks and `python-config --ldflags`.
+prepend_flags LIBS "-L${PREFIX_PATH}/lib"
 prepend_flags CPPFLAGS "-I${PREFIX_PATH}/include"
 
 unset PYTHONHOME
