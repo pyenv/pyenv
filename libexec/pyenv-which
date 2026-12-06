@@ -108,7 +108,7 @@ OLDIFS="$IFS"
 IFS=$'\n' scripts=(`pyenv-hooks which`)
 IFS="$OLDIFS"
 
-# Only hooks use the resolved version name, and only after the search finishes.
+# Resolve $version for hooks
 if [[ -n ${scripts[0]:-} && -n $version_path ]]; then
   version="$(basename "$version_path")"
 fi
