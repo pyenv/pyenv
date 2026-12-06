@@ -1355,6 +1355,15 @@ build_package_standard_build() {
   parse_flags make_opts "$MAKE_OPTS" || return 1
   parse_flags pkg_make_opts "${!PACKAGE_MAKE_OPTS}" || return 1
 
+  local -a all_configure_opts=(
+    "${!PACKAGE_CONFIGURE_OPTS_ARRAY}"
+    ${configure_opts[@]+"${configure_opts[@]}"}
+    ${pkg_configure_opts[@]+"${pkg_configure_opts[@]}"}
+  )
+  if [ "$package_var_name" = "PYTHON" ]; then
+    resolve_openssl_multilib all_configure_opts || return 1
+  fi
+
   ( if [[ -n "${!PACKAGE_CFLAGS}" ]]; then
       export CFLAGS="${CFLAGS:+$CFLAGS }${!PACKAGE_CFLAGS}"
     fi
@@ -1368,9 +1377,7 @@ build_package_standard_build() {
       export CC=clang
     fi
     log_and_run "${configure_cmd[@]}" --prefix="${!PACKAGE_PREFIX_PATH:-$PREFIX_PATH}" \
-      "${!PACKAGE_CONFIGURE_OPTS_ARRAY}" \
-      ${configure_opts[@]+"${configure_opts[@]}"} \
-      ${pkg_configure_opts[@]+"${pkg_configure_opts[@]}"} || return 1
+      ${all_configure_opts[@]+"${all_configure_opts[@]}"} || return 1
   ) >&4 2>&1
 
   { log_and_run "$MAKE" "${!PACKAGE_MAKE_OPTS_ARRAY}" \
@@ -2308,6 +2315,157 @@ configured_with_openssl() {
   local -a configure_opts=()
   collect_configure_opts configure_opts PYTHON || return 1
   flags_match configure_opts '--with-openssl' '--with-openssl=*'
+}
+
+has_libssl() {
+  local dir="$1"
+  [ -d "$dir" ] || return 1
+  local nullglob_was_set=0
+  shopt -q nullglob && nullglob_was_set=1
+  shopt -s nullglob
+  local -a matches=("$dir"/libssl.*)
+  [ "$nullglob_was_set" -eq 1 ] || shopt -u nullglob
+  local f
+  for f in ${matches[@]+"${matches[@]}"}; do
+    if [ -f "$f" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# CPython's --with-openssl=<prefix> (ax_check_openssl.m4) only searches
+# <prefix>/lib, so source installs into <prefix>/lib64 (or another multilib
+# <prefix>/lib* dir) fail to link against the chosen OpenSSL. When <prefix>/lib
+# lacks libssl.*, find a unique <prefix>/lib* containing libssl.* and replace
+# --with-openssl with explicit CPPFLAGS/LDFLAGS/PKG_CONFIG_PATH (or fail if
+# multiple multilib dirs match).
+resolve_openssl_multilib() {
+  local _rom_arr_name="$1"
+  local _rom_arr_ref="${_rom_arr_name}[@]"
+  local -a _rom_opts=("${!_rom_arr_ref}")
+  local openssl_prefix="" openssl_rpath=""
+  local i=0 arg next_arg
+
+  while [ "$i" -lt "${#_rom_opts[@]}" ]; do
+    arg="${_rom_opts[$i]}"
+    i=$((i + 1))
+    case "$arg" in
+    --with-openssl=yes | --with-openssl=no | --without-openssl )
+      openssl_prefix=""
+      ;;
+    --with-openssl=* )
+      openssl_prefix="${arg#--with-openssl=}"
+      ;;
+    --with-openssl )
+      if [ "$i" -lt "${#_rom_opts[@]}" ]; then
+        next_arg="${_rom_opts[$i]}"
+        if [[ "$next_arg" != -* ]]; then
+          if [ "$next_arg" = "yes" ] || [ "$next_arg" = "no" ]; then
+            openssl_prefix=""
+          else
+            openssl_prefix="$next_arg"
+          fi
+          i=$((i + 1))
+        else
+          openssl_prefix=""
+        fi
+      else
+        openssl_prefix=""
+      fi
+      ;;
+    --without-openssl-rpath )
+      openssl_rpath="no"
+      ;;
+    --with-openssl-rpath=* )
+      openssl_rpath="${arg#--with-openssl-rpath=}"
+      ;;
+    --with-openssl-rpath )
+      if [ "$i" -lt "${#_rom_opts[@]}" ] && [[ "${_rom_opts[$i]}" != -* ]]; then
+        openssl_rpath="${_rom_opts[$i]}"
+        i=$((i + 1))
+      else
+        openssl_rpath="auto"
+      fi
+      ;;
+    esac
+  done
+
+  [ -n "$openssl_prefix" ] && [ -d "$openssl_prefix" ] || return 0
+  while [[ "$openssl_prefix" == */ && "$openssl_prefix" != "/" ]]; do
+    openssl_prefix="${openssl_prefix%/}"
+  done
+  local prefix_base="${openssl_prefix%/}"
+
+  if has_libssl "${prefix_base}/lib"; then
+    return 0
+  fi
+
+  local nullglob_was_set=0
+  shopt -q nullglob && nullglob_was_set=1
+  shopt -s nullglob
+  local -a candidates=("${prefix_base}"/lib*)
+  [ "$nullglob_was_set" -eq 1 ] || shopt -u nullglob
+
+  local -a ssl_libdirs=()
+  local candidate
+  for candidate in ${candidates[@]+"${candidates[@]}"}; do
+    [ -d "$candidate" ] || continue
+    [ "$candidate" != "${prefix_base}/lib" ] || continue
+    if has_libssl "$candidate"; then
+      ssl_libdirs[${#ssl_libdirs[@]}]="$candidate"
+    fi
+  done
+
+  if [ "${#ssl_libdirs[@]}" -eq 0 ]; then
+    return 0
+  fi
+  if [ "${#ssl_libdirs[@]}" -gt 1 ]; then
+    echo "python-build: multiple OpenSSL library directories found under ${openssl_prefix}: ${ssl_libdirs[*]}" >&2
+    echo "python-build: pass CPPFLAGS and LDFLAGS explicitly instead of --with-openssl" >&2
+    return 1
+  fi
+
+  local ssl_libdir="${ssl_libdirs[0]}"
+  local -a _rom_filtered=()
+  i=0
+  while [ "$i" -lt "${#_rom_opts[@]}" ]; do
+    arg="${_rom_opts[$i]}"
+    i=$((i + 1))
+    case "$arg" in
+    --with-openssl=* | --without-openssl | --with-openssl-rpath=* | --without-openssl-rpath )
+      ;;
+    --with-openssl | --with-openssl-rpath )
+      if [ "$i" -lt "${#_rom_opts[@]}" ] && [[ "${_rom_opts[$i]}" != -* ]]; then
+        i=$((i + 1))
+      fi
+      ;;
+    * )
+      _rom_filtered[${#_rom_filtered[@]}]="$arg"
+      ;;
+    esac
+  done
+
+  eval "${_rom_arr_name}=(\${_rom_filtered[@]+\"\${_rom_filtered[@]}\"})"
+
+  echo "python-build: use openssl from ${ssl_libdir}"
+  if [ -d "${prefix_base}/include" ]; then
+    prepend_flags CPPFLAGS "-I${prefix_base}/include"
+  fi
+  case "$openssl_rpath" in
+  no )
+    prepend_flags LDFLAGS "-L${ssl_libdir}"
+    ;;
+  "" | auto | yes )
+    prepend_flags LDFLAGS "-L${ssl_libdir}" "-Wl,-rpath,${ssl_libdir}"
+    ;;
+  * )
+    prepend_flags LDFLAGS "-L${ssl_libdir}" "-Wl,-rpath,${openssl_rpath}"
+    ;;
+  esac
+  if [ -d "${ssl_libdir}/pkgconfig" ]; then
+    export PKG_CONFIG_PATH="${ssl_libdir}/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+  fi
 }
 
 has_broken_mac_openssl() {
