@@ -917,9 +917,55 @@ OUT
   assert_explicit_openssl "$CONFIGURE_OPTS"
 }
 
+@test "explicit --with-openssl-dir in PYTHON_CONFIGURE_OPTS bypasses automatic selection" {
+  export PYTHON_CONFIGURE_OPTS="--with-openssl-dir=$BATS_TEST_TMPDIR/custom-openssl"
+  assert_explicit_openssl "$PYTHON_CONFIGURE_OPTS"
+}
+
 @test "explicit --with-openssl-include and --with-openssl-lib in CONFIGURE_OPTS bypass automatic selection" {
   export CONFIGURE_OPTS="--with-openssl-include=$BATS_TEST_TMPDIR/custom-openssl/include --with-openssl-lib=$BATS_TEST_TMPDIR/custom-openssl/lib"
   assert_explicit_openssl "$CONFIGURE_OPTS"
+}
+
+@test "explicit --with-openssl-dir in PYTHON_CONFIGURE_OPTS bypasses Homebrew selection in pypy_builder" {
+  local openssl_libdir="$BATS_TEST_TMPDIR/homebrew-openssl"
+  mkdir -p "$openssl_libdir" "$BATS_TEST_TMPDIR/pypy-src/rpython/bin"
+  touch "$BATS_TEST_TMPDIR/pypy-src/rpython/bin/rpython"
+  executable "$BATS_TEST_TMPDIR/bin/brew" <<OUT
+#!$BASH
+if [ "\$*" = '--prefix openssl@3' ]; then
+  echo called >> '$BATS_TEST_TMPDIR/openssl-search'
+  echo '$openssl_libdir'
+else
+  exit 1
+fi
+OUT
+  executable "$BATS_TEST_TMPDIR/bin/python" <<OUT
+#!$BASH
+cat <<'PYPY' > pypy3
+#!$BASH
+echo pypy
+PYPY
+chmod +x pypy3
+OUT
+  export PYTHON_BUILD_USE_HOMEBREW=1
+  export PYTHON_BUILD_SKIP_MACPORTS=1
+  export PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA="openssl@3"
+  export PYPY_OPTS="--opt=jit"
+  export PYTHON_CONFIGURE_OPTS="--with-openssl-dir=$BATS_TEST_TMPDIR/custom-openssl"
+  stub uname '-s : echo Darwin'
+  stub sw_vers '-productVersion : echo 1010'
+
+  cd "$BATS_TEST_TMPDIR/pypy-src"
+  run_inline_definition <<'DEF'
+build_package_pypy_builder
+DEF
+  assert_success
+  [[ "$output" != *"use openssl@3 from homebrew"* ]]
+  refute test -e "$BATS_TEST_TMPDIR/openssl-search"
+  assert [ -x "${INSTALL_ROOT}/bin/pypy3" ]
+  unstub uname
+  unstub sw_vers
 }
 
 assert_standard_build_openssl_selection() {
