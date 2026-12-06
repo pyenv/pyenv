@@ -545,3 +545,61 @@ echo
   refute_line '  switch "$command"'
   refute_line '  case "$command" in'
 }
+
+@test "clears bash command hash table after pyenv install and uninstall" {
+  create_path_executable mypython "echo system"
+  create_executable "${PYENV_ROOT}/plugins/stub/bin" pyenv-install <<SH
+mkdir -p "\${PYENV_ROOT}/versions/\$1/bin"
+printf '#!/usr/bin/env bash\necho %s\n' "\$1" > "\${PYENV_ROOT}/versions/\$1/bin/mypython"
+chmod +x "\${PYENV_ROOT}/versions/\$1/bin/mypython"
+pyenv-rehash
+SH
+  create_executable "${PYENV_ROOT}/plugins/stub/bin" pyenv-uninstall <<SH
+rm -rf "\${PYENV_ROOT}/versions/\$1"
+pyenv-rehash
+SH
+
+  run bash -e <<SH
+eval "\$(pyenv-init - bash)"
+mypython
+pyenv install 3.11.4
+pyenv global 3.11.4
+mypython
+pyenv uninstall 3.11.4
+mypython
+SH
+  assert_success
+  assert_output <<OUT
+system
+3.11.4
+system
+OUT
+}
+
+@test "preserves exit status on failed pyenv install and uninstall" {
+  create_executable "${PYENV_ROOT}/plugins/stub/bin" pyenv-install "exit 2"
+  create_executable "${PYENV_ROOT}/plugins/stub/bin" pyenv-uninstall "exit 3"
+
+  run bash -e <<'SH'
+eval "$(pyenv-init - bash)"
+rc=0
+pyenv install missing || rc=$?
+echo "install=$rc"
+rc=0
+pyenv uninstall missing || rc=$?
+echo "uninstall=$rc"
+SH
+  assert_success
+  assert_output <<OUT
+install=2
+uninstall=3
+OUT
+}
+
+@test "uses typeset for ksh shell function" {
+  run pyenv-init - ksh
+  assert_success
+  assert_line '  typeset command=${1:-}'
+  assert_line '  typeset pyenv_status=0'
+  assert_line '  install|uninstall)'
+}
