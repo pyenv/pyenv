@@ -212,9 +212,9 @@ make_shims $(pyenv-versions --executables)
 set +f
 
 # Allow plugins to register shims.
-OLDIFS="$IFS"
-IFS=$'\n' scripts=(`pyenv-hooks rehash`)
-IFS="$OLDIFS"
+source "${BASH_SOURCE%/*}/../lib/pyenv-hooks.bash"
+pyenv_hook_scripts rehash
+scripts=(${PYENV_HOOK_SCRIPTS[@]+"${PYENV_HOOK_SCRIPTS[@]}"})
 # bash < 4.4 (incl. macOS's 3.2) treats an empty array as unbound under set -u,
 # and hooks are third-party code, so relax nounset while sourcing them
 set +u
