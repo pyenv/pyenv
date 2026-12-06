@@ -2180,6 +2180,7 @@ install_package "Python-3.6.2" "http://python.org/ftp/python/3.6.2/Python-3.6.2.
 DEF
   assert_failure
   assert_output_contains "multiple OpenSSL library directories found under $openssl_prefix"
+  assert_output_contains "pass CPPFLAGS and LDFLAGS explicitly instead of --with-openssl"
   refute test -e "$INSTALL_ROOT/build.log"
   unstub uname
 }
