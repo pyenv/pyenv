@@ -651,6 +651,15 @@ EOS
   '"${commands[*]:-/}"')
     eval "$(pyenv "sh-$command" "$@")"
     ;;
+  --debug)
+    command pyenv "$command" "$@" || pyenv_status=$?
+    case "${1:-}" in
+    install|uninstall)
+      hash -r 2>/dev/null || true
+      ;;
+    esac
+    return "$pyenv_status"
+    ;;
   install|uninstall)
     command pyenv "$command" "$@" || pyenv_status=$?
     hash -r 2>/dev/null || true
