@@ -1149,11 +1149,75 @@ format_flags() {
   printf -v "$_ff_dest" '%s' "$_ff_out"
 }
 
+# Return 0 if array "$1" already contains the 1- or 2-token flag sequence.
+_flags_contains_seq() {
+  local _fcs_name="$1"
+  shift
+  local -a _fcs_arr=()
+  eval "_fcs_arr=(\${${_fcs_name}[@]+\"\${${_fcs_name}[@]}\"})"
+  local _fcs_len="${#_fcs_arr[@]}"
+  local _fcs_i=0
+  if [ "$#" -eq 2 ]; then
+    while [ "$((_fcs_i + 1))" -lt "$_fcs_len" ]; do
+      if [ "${_fcs_arr[$_fcs_i]}" = "$1" ] && [ "${_fcs_arr[$((_fcs_i + 1))]}" = "$2" ]; then
+        return 0
+      fi
+      _fcs_i=$((_fcs_i + 1))
+    done
+  elif [ "$#" -eq 1 ]; then
+    while [ "$_fcs_i" -lt "$_fcs_len" ]; do
+      if [ "${_fcs_arr[$_fcs_i]}" = "$1" ]; then
+        return 0
+      fi
+      _fcs_i=$((_fcs_i + 1))
+    done
+  fi
+  return 1
+}
+
+# Format arguments not already present in scalar flag variable "$1" into "$2".
+_format_new_flags() {
+  local _fnf_var="$1"
+  local _fnf_dest="$2"
+  shift 2
+  local -a _fnf_existing=()
+  local -a _fnf_new=()
+  if ! parse_flags _fnf_existing "${!_fnf_var}"; then
+    format_flags "$_fnf_dest" "$@"
+    return 0
+  fi
+  local _fnf_arg _fnf_next
+  while [ "$#" -gt 0 ]; do
+    _fnf_arg="$1"
+    shift
+    case "$_fnf_arg" in
+    -isysroot | -I | -L | -F | -Xlinker | -framework | -include | -iquote | -isystem )
+      if [ "$#" -gt 0 ]; then
+        _fnf_next="$1"
+        shift
+        if ! _flags_contains_seq _fnf_existing "$_fnf_arg" "$_fnf_next"; then
+          _fnf_new[${#_fnf_new[@]}]="$_fnf_arg"
+          _fnf_new[${#_fnf_new[@]}]="$_fnf_next"
+          _fnf_existing[${#_fnf_existing[@]}]="$_fnf_arg"
+          _fnf_existing[${#_fnf_existing[@]}]="$_fnf_next"
+        fi
+        continue
+      fi
+      ;;
+    esac
+    if ! _flags_contains_seq _fnf_existing "$_fnf_arg"; then
+      _fnf_new[${#_fnf_new[@]}]="$_fnf_arg"
+      _fnf_existing[${#_fnf_existing[@]}]="$_fnf_arg"
+    fi
+  done
+  format_flags "$_fnf_dest" ${_fnf_new[@]+"${_fnf_new[@]}"}
+}
+
 append_flags() {
   local _af_var="$1"
   shift
   local _af_formatted
-  format_flags _af_formatted "$@"
+  _format_new_flags "$_af_var" _af_formatted "$@"
   if [ -n "$_af_formatted" ]; then
     local _af_cur="${!_af_var}"
     printf -v "$_af_var" '%s' "${_af_cur:+$_af_cur }${_af_formatted}"
@@ -1165,7 +1229,7 @@ prepend_flags() {
   local _pf_var="$1"
   shift
   local _pf_formatted
-  format_flags _pf_formatted "$@"
+  _format_new_flags "$_pf_var" _pf_formatted "$@"
   if [ -n "$_pf_formatted" ]; then
     local _pf_cur="${!_pf_var}"
     printf -v "$_pf_var" '%s' "${_pf_formatted}${_pf_cur:+ $_pf_cur}"
@@ -1373,10 +1437,15 @@ build_package_standard_build() {
       ${pkg_configure_opts[@]+"${pkg_configure_opts[@]}"} || return 1
   ) >&4 2>&1
 
-  { log_and_run "$MAKE" "${!PACKAGE_MAKE_OPTS_ARRAY}" \
+  ( if [ "$package_var_name" = "PYTHON" ]; then
+      # CPython's Makefile bakes configure-time CFLAGS/CPPFLAGS/LDFLAGS into
+      # CONFIGURE_* and appends any make-time env vars to PY_* (and sysconfig).
+      unset CFLAGS CPPFLAGS LDFLAGS
+    fi
+    log_and_run "$MAKE" "${!PACKAGE_MAKE_OPTS_ARRAY}" \
       ${make_opts[@]+"${make_opts[@]}"} \
       ${pkg_make_opts[@]+"${pkg_make_opts[@]}"}
-  } >&4 2>&1
+  ) >&4 2>&1
 }
 
 build_package_standard_install() {
@@ -1392,11 +1461,14 @@ build_package_standard_install() {
   parse_flags make_install_opts "$MAKE_INSTALL_OPTS" || return 1
   parse_flags pkg_make_install_opts "${!PACKAGE_MAKE_INSTALL_OPTS}" || return 1
 
-  { log_and_run "$MAKE" "${!PACKAGE_MAKE_INSTALL_TARGET:-install}" \
+  ( if [ "$package_var_name" = "PYTHON" ]; then
+      unset CFLAGS CPPFLAGS LDFLAGS
+    fi
+    log_and_run "$MAKE" "${!PACKAGE_MAKE_INSTALL_TARGET:-install}" \
       ${make_install_opts[@]+"${make_install_opts[@]}"} \
       ${pkg_make_install_opts[@]+"${pkg_make_install_opts[@]}"} \
       "${!PACKAGE_MAKE_INSTALL_OPTS_ARRAY}"
-  } >&4 2>&1
+  ) >&4 2>&1
 }
 
 # Backward Compatibility for standard function
@@ -2209,6 +2281,9 @@ has_broken_mac_readline() {
 
 use_homebrew_readline() {
   can_use_homebrew || return 1
+  if [ -n "${_PYTHON_BUILD_USED_HOMEBREW_READLINE:-}" ]; then
+    return 0
+  fi
   if ! configured_with_package_dir "python" "readline/rlconf.h"; then
     local libdir="$(brew --prefix readline 2>/dev/null || true)"
     if [ -d "$libdir" ]; then
@@ -2216,6 +2291,7 @@ use_homebrew_readline() {
       prepend_flags CPPFLAGS "-I${libdir}/include"
       prepend_flags LDFLAGS "-L${libdir}/lib"
       lock_in homebrew
+      _PYTHON_BUILD_USED_HOMEBREW_READLINE=1
     else
       return 1
     fi
@@ -2327,6 +2403,9 @@ has_broken_mac_openssl() {
 
 use_homebrew_openssl() {
   can_use_homebrew || return 1
+  if [ -n "${_PYTHON_BUILD_USED_HOMEBREW_OPENSSL:-}" ]; then
+    return 0
+  fi
   command -v brew >/dev/null || return 1
   for openssl in ${PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA:-openssl}; do
     local ssldir="$(brew --prefix "${openssl}" || true)"
@@ -2357,6 +2436,7 @@ use_homebrew_openssl() {
 
       export PKG_CONFIG_PATH="$ssldir/lib/pkgconfig/:${PKG_CONFIG_PATH}"
       lock_in homebrew
+      _PYTHON_BUILD_USED_HOMEBREW_OPENSSL=1
       return 0
     fi
   done

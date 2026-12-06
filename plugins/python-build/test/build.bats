@@ -2094,3 +2094,137 @@ DEF
   assert_success
   assert_output "-L${INSTALL_ROOT}/lib"
 }
+
+@test "make and make install for Python do not inherit configure CFLAGS, CPPFLAGS, or LDFLAGS" {
+  cached_tarball "Python-3.6.2"
+  stub uname '-s : echo Linux'
+  stub "$MAKE" \
+    " : echo \"make \$@: CFLAGS=\\\"\$CFLAGS\\\" CPPFLAGS=\\\"\$CPPFLAGS\\\" LDFLAGS=\\\"\$LDFLAGS\\\" LIBS=\\\"\$LIBS\\\"\" >> build.log" \
+    "install : echo \"make \$@: CFLAGS=\\\"\$CFLAGS\\\" CPPFLAGS=\\\"\$CPPFLAGS\\\" LDFLAGS=\\\"\$LDFLAGS\\\" LIBS=\\\"\$LIBS\\\"\" >> build.log && cat build.log >> '$INSTALL_ROOT/build.log'"
+
+  export CFLAGS="-O2"
+  export CPPFLAGS="-I/custom/include"
+  export LDFLAGS="-L/custom/lib"
+  run_inline_definition <<'DEF'
+install_package "Python-3.6.2" "http://python.org/ftp/python/3.6.2/Python-3.6.2.tar.gz"
+DEF
+  assert_success
+  unstub uname
+  unstub make
+
+  assert_build_log <<OUT
+Python-3.6.2: CFLAGS="-O2" CPPFLAGS="-I${BATS_TEST_TMPDIR}/install/include -I/custom/include" LDFLAGS="-L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib -L/custom/lib" PKG_CONFIG_PATH=""
+Python-3.6.2: --prefix=${BATS_TEST_TMPDIR}/install --enable-shared --libdir=${BATS_TEST_TMPDIR}/install/lib
+make -j 2: CFLAGS="" CPPFLAGS="" LDFLAGS="" LIBS="-L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib"
+make install: CFLAGS="" CPPFLAGS="" LDFLAGS="" LIBS="-L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib"
+OUT
+}
+
+@test "make for non-Python packages still inherits CFLAGS, CPPFLAGS, and LDFLAGS" {
+  cached_tarball "yaml-0.1.6"
+  stub uname '-s : echo Linux'
+  stub "$MAKE" \
+    " : echo \"make \$@: CFLAGS=\\\"\$CFLAGS\\\" CPPFLAGS=\\\"\$CPPFLAGS\\\" LDFLAGS=\\\"\$LDFLAGS\\\"\" >> build.log" \
+    "install : echo \"make \$@: CFLAGS=\\\"\$CFLAGS\\\" CPPFLAGS=\\\"\$CPPFLAGS\\\" LDFLAGS=\\\"\$LDFLAGS\\\"\" >> build.log && cat build.log >> '$INSTALL_ROOT/build.log'"
+
+  export CFLAGS="-O2"
+  export CPPFLAGS="-I/custom/include"
+  export LDFLAGS="-L/custom/lib"
+  run_inline_definition <<'DEF'
+install_package "yaml-0.1.6" "http://pyyaml.org/download/libyaml/yaml-0.1.6.tar.gz"
+DEF
+  assert_success
+  unstub uname
+  unstub make
+
+  assert_build_log <<OUT
+yaml-0.1.6: CFLAGS="-O2" CPPFLAGS="-I${BATS_TEST_TMPDIR}/install/include -I/custom/include" LDFLAGS="-L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib -L/custom/lib" PKG_CONFIG_PATH=""
+yaml-0.1.6: --prefix=${BATS_TEST_TMPDIR}/install
+make -j 2: CFLAGS="-O2" CPPFLAGS="-I${BATS_TEST_TMPDIR}/install/include -I/custom/include" LDFLAGS="-L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib -L/custom/lib"
+make install: CFLAGS="-O2" CPPFLAGS="-I${BATS_TEST_TMPDIR}/install/include -I/custom/include" LDFLAGS="-L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib -L/custom/lib"
+OUT
+}
+
+@test "prepend_flags and append_flags do not add duplicate flags or option-value pairs" {
+  run_inline_definition <<'DEF'
+TEST_FLAGS="-L/opt/homebrew/opt/readline/lib -isysroot '/Applications/Xcode 15.app/SDK'"
+prepend_flags TEST_FLAGS "-L/opt/homebrew/opt/readline/lib" "-Wl,-rpath,/opt/homebrew/lib"
+append_flags TEST_FLAGS "-Wl,-rpath,/opt/homebrew/lib" -isysroot "/Applications/Xcode 15.app/SDK"
+append_flags TEST_FLAGS -isysroot "/Applications/Xcode 16.app/SDK"
+printf '%s\n' "$TEST_FLAGS"
+DEF
+  assert_success
+  assert_output "-Wl,-rpath,/opt/homebrew/lib -L/opt/homebrew/opt/readline/lib -isysroot '/Applications/Xcode 15.app/SDK' -isysroot '/Applications/Xcode 16.app/SDK'"
+}
+
+@test "use_homebrew_openssl and use_homebrew_readline do not duplicate flags when invoked twice" {
+  local brew_root="$BATS_TEST_TMPDIR/homebrew"
+  local ssl_prefix="$brew_root/opt/openssl@3"
+  local rl_prefix="$brew_root/opt/readline"
+  mkdir -p "$ssl_prefix/include" "$ssl_prefix/lib/pkgconfig" "$rl_prefix/include" "$rl_prefix/lib"
+  executable "$BATS_TEST_TMPDIR/bin/brew" <<OUT
+#!$BASH
+case "\$*" in
+"--prefix openssl") echo "$ssl_prefix" ;;
+"--prefix readline") echo "$rl_prefix" ;;
+*) exit 1 ;;
+esac
+OUT
+  stub uname '-s : echo Darwin'
+  stub sw_vers '-productVersion : echo 14.0'
+
+  export PYTHON_BUILD_USE_HOMEBREW=1
+  export PYTHON_BUILD_SKIP_MACPORTS=1
+  run_inline_definition <<'DEF'
+function /usr/bin/openssl() { echo "LibreSSL 3.3.6"; }
+has_broken_mac_openssl || true
+use_homebrew_openssl || true
+has_broken_mac_readline || true
+use_homebrew_readline || true
+printf 'CPPFLAGS=%s\nLDFLAGS=%s\nPKG_CONFIG_PATH=%s\n' "$CPPFLAGS" "$LDFLAGS" "$PKG_CONFIG_PATH"
+DEF
+  assert_success
+  assert_output <<OUT
+python-build: use openssl from homebrew
+python-build: use readline from homebrew
+CPPFLAGS=-I$rl_prefix/include -I$ssl_prefix/include -I${INSTALL_ROOT}/include
+LDFLAGS=-L$rl_prefix/lib -L$ssl_prefix/lib -Wl,-rpath,$ssl_prefix/lib -L${INSTALL_ROOT}/lib -Wl,-rpath,${INSTALL_ROOT}/lib
+PKG_CONFIG_PATH=$ssl_prefix/lib/pkgconfig/:
+OUT
+  unstub uname
+  unstub sw_vers
+}
+
+@test "duplicate flags already in user LDFLAGS and CPPFLAGS are not repeated by Homebrew helpers" {
+  local brew_root="$BATS_TEST_TMPDIR/homebrew"
+  local ncurses_prefix="$brew_root/opt/ncurses"
+  mkdir -p "$brew_root/include" "$brew_root/lib" "$ncurses_prefix/include" "$ncurses_prefix/lib"
+  executable "$BATS_TEST_TMPDIR/bin/brew" <<OUT
+#!$BASH
+case "\$*" in
+"--prefix") echo "$brew_root" ;;
+"--prefix ncurses") echo "$ncurses_prefix" ;;
+*) exit 1 ;;
+esac
+OUT
+  stub uname '-s : echo Darwin'
+  stub sw_vers '-productVersion : echo 14.0'
+
+  export PYTHON_BUILD_USE_HOMEBREW=1
+  export PYTHON_BUILD_SKIP_MACPORTS=1
+  export CPPFLAGS="-I$ncurses_prefix/include -I$brew_root/include"
+  export LDFLAGS="-L$ncurses_prefix/lib -L$brew_root/lib -Wl,-rpath,$brew_root/lib"
+  run_inline_definition <<'DEF'
+use_homebrew_ncurses || true
+use_homebrew || true
+printf 'CPPFLAGS=%s\nLDFLAGS=%s\n' "$CPPFLAGS" "$LDFLAGS"
+DEF
+  assert_success
+  assert_output <<OUT
+python-build: use ncurses from homebrew
+CPPFLAGS=-I${INSTALL_ROOT}/include -I$ncurses_prefix/include -I$brew_root/include
+LDFLAGS=-L${INSTALL_ROOT}/lib -Wl,-rpath,${INSTALL_ROOT}/lib -L$ncurses_prefix/lib -L$brew_root/lib -Wl,-rpath,$brew_root/lib
+OUT
+  unstub uname
+  unstub sw_vers
+}
