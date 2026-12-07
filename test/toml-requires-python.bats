@@ -94,6 +94,17 @@ requires-python = "==3.11.*"
   assert_success "3.11.2"
 }
 
+@test "shows toml-cli errors" {
+  write_pyproject ">=3.12"
+  create_executable "${PYENV_TEST_DIR}/toml-cli" toml <<'!'
+echo "toml: invalid TOML" >&2
+exit 1
+!
+  run pyenv-toml-requires-python
+  assert_failure
+  assert_output "toml: invalid TOML"
+}
+
 @test "falls back to python3 with tomllib" {
   PATH="$(path_without toml)"
   skip_without_tomllib
@@ -125,6 +136,15 @@ pyenv: no \`requires-python' found in \`${PYENV_TEST_DIR}/myproject/pyproject.to
   PATH="$(path_without toml)"
   skip_without_tomllib
   echo "[project" > pyproject.toml
+  run pyenv-toml-requires-python
+  assert_failure
+  assert_output_glob "pyenv: cannot read \`${PYENV_TEST_DIR}/myproject/pyproject.toml': *"
+}
+
+@test "python3 fallback fails for a file that isn't UTF-8" {
+  PATH="$(path_without toml)"
+  skip_without_tomllib
+  printf '\xff\n' > pyproject.toml
   run pyenv-toml-requires-python
   assert_failure
   assert_output_glob "pyenv: cannot read \`${PYENV_TEST_DIR}/myproject/pyproject.toml': *"

@@ -65,15 +65,20 @@ fi
 # Prints `project.requires-python' from $1, or nothing if it isn't set
 read_requires_python() {
   if command -v toml >/dev/null; then
-    # toml-cli exits with an error if the key is missing
-    toml get --raw "$1" project.requires-python || true
+    # toml-cli fails without a message if the key is missing
+    local err status=0
+    { err="$(toml get --raw "$1" project.requires-python 2>&1 >&3)" || status=$?; } 3>&1
+    if [[ $status -ne 0 && -n $err ]]; then
+      echo "$err" >&2
+      return 1
+    fi
   elif command -v python3 >/dev/null && python3 -I -c 'import tomllib' 2>/dev/null; then
     python3 -I - "$1" <<'!'
 import sys, tomllib
 try:
     with open(sys.argv[1], "rb") as f:
         project = tomllib.load(f).get("project")
-except (OSError, tomllib.TOMLDecodeError) as e:
+except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
     sys.exit("pyenv: cannot read `%s': %s" % (sys.argv[1], e))
 if isinstance(project, dict) and "requires-python" in project:
     print(project["requires-python"])
