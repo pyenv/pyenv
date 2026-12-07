@@ -22,7 +22,7 @@ The most common subcommands are:
 * [`pyenv root`](#pyenv-root)
 * [`pyenv prefix`](#pyenv-prefix)
 * [`pyenv latest`](#pyenv-latest)
-* [`pyenv requires-python`](#pyenv-requires-python)
+* [`pyenv toml-requires-python`](#pyenv-toml-requires-python)
 * [`pyenv hooks`](#pyenv-hooks)
 * [`pyenv shims`](#pyenv-shims)
 * [`pyenv init`](#pyenv-init)
@@ -392,12 +392,12 @@ Only full prefixes are searched: in the actual name, the given prefix must be fo
 
 Prereleases and versions with specific suffixes (e.g. `-src`) are ignored.
 
-## `pyenv requires-python`
+## `pyenv toml-requires-python`
 
 Lists the installed versions that satisfy `requires-python` in the `[project]` table
 of the nearest `pyproject.toml` (in the current directory or its parents), newest last.
 
-    Usage: pyenv requires-python [-k|--known]
+    Usage: pyenv toml-requires-python [-k|--known]
 
      -k/--known      List matching versions known to `pyenv install` instead
 
@@ -406,14 +406,15 @@ of the nearest `pyproject.toml` (in the current directory or its parents), newes
     name = "example"
     requires-python = ">=3.9,<3.13"
 
-    $ pyenv requires-python
+    $ pyenv toml-requires-python
     3.9.21
     3.11.9
     3.12.4
 
-    $ pyenv install $(pyenv requires-python --known | tail -n1)
+    $ pyenv install $(pyenv toml-requires-python --known | tail -n1)
 
-Only a one-line `requires-python = "..."` or `requires-python = '...'` entry is read.
+Reading `pyproject.toml` needs `toml` from [toml-cli](https://github.com/gnprice/toml-cli)
+or, if that isn't found, a `python3` on `PATH` with `tomllib` (Python 3.11+).
 Supported operators are `==`, `!=`, `<`, `<=`, `>`, `>=`, `~=`, and `.*` with `==` and `!=`.
 Only plain CPython versions such as `3.12.4` are listed; prereleases are listed only if the specifier names one.
 

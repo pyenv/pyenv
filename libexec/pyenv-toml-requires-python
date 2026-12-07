@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Summary: List the Python versions that satisfy `requires-python' in pyproject.toml
-# Usage: pyenv requires-python [-k|--known]
+# Usage: pyenv toml-requires-python [-k|--known]
 #
-# Reads `requires-python' from the `[project]' table of the nearest
-# pyproject.toml (in the current directory or its parents) and prints
-# the installed CPython versions that satisfy it, newest last.
+# Reads `project.requires-python' from the nearest pyproject.toml (in the
+# current directory or its parents) and prints the installed CPython
+# versions that satisfy it, newest last.
 #
 #   -k/--known      List matching versions known to `pyenv install' instead
 #
-# Only a one-line `requires-python = "..."' (or '...') entry is read.
+# Reading pyproject.toml needs `toml' from https://github.com/gnprice/toml-cli
+# or, if that isn't found, a `python3' on PATH with `tomllib' (Python 3.11+).
 # Supported operators: ==, !=, <, <=, >, >=, ~=, and `.*' with == and !=.
 # Only plain CPython versions such as 3.12.4 are listed.
 # Prereleases are listed only if the specifier names one.
@@ -28,7 +29,7 @@ for arg; do
     exit ;;
   -k | --known ) known=1 ;;
   * )
-    pyenv-help --usage requires-python >&2
+    pyenv-help --usage toml-requires-python >&2
     exit 1
     ;;
   esac
@@ -61,7 +62,29 @@ if [[ -z $pyproject ]]; then
   exit 1
 fi
 
-spec="$(pyenv-requires-python-read "$pyproject")"
+# Prints `project.requires-python' from $1, or nothing if it isn't set
+read_requires_python() {
+  if command -v toml >/dev/null; then
+    # toml-cli exits with an error if the key is missing
+    toml get --raw "$1" project.requires-python || true
+  elif command -v python3 >/dev/null && python3 -I -c 'import tomllib' 2>/dev/null; then
+    python3 -I - "$1" <<'!'
+import sys, tomllib
+try:
+    with open(sys.argv[1], "rb") as f:
+        project = tomllib.load(f).get("project")
+except (OSError, tomllib.TOMLDecodeError) as e:
+    sys.exit("pyenv: cannot read `%s': %s" % (sys.argv[1], e))
+if isinstance(project, dict) and "requires-python" in project:
+    print(project["requires-python"])
+!
+  else
+    echo "pyenv: reading \`pyproject.toml' needs \`toml' (https://github.com/gnprice/toml-cli) or a \`python3' with \`tomllib' (3.11+)" >&2
+    return 1
+  fi
+}
+
+spec="$(read_requires_python "$pyproject")"
 if [[ -z $spec ]]; then
   echo "pyenv: no \`requires-python' found in \`$pyproject'" >&2
   exit 1
