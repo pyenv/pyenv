@@ -845,16 +845,24 @@ e.g. `~/.pyenv/bin/pyenv init --install bash`.
 
   <details>
 
-  Add the following lines to your `config.nu` to add Pyenv and its shims to your `PATH`.
-  Shell integration (completions and subcommands changing the shell's state)
-  isn't currently supported.
+  Add the following lines to your `config.nu` (run `$nu.config-path` in Nushell to find it).
+  Nushell can't evaluate code generated at runtime, so `pyenv init` output is saved
+  to a file in Nushell's vendor autoload directory, which Nushell loads on startup
+  after `config.nu`.
 
   ~~~ nu
-  $env.PYENV_ROOT = "~/.pyenv" | path expand
-  if (( $"($env.PYENV_ROOT)/bin" | path type ) == "dir") {
-    $env.PATH = $env.PATH | prepend $"($env.PYENV_ROOT)/bin" }
-  $env.PATH = $env.PATH | prepend $"(pyenv root)/shims"
+  $env.PYENV_ROOT = ($env.HOME | path join ".pyenv")
+  if ($env.PYENV_ROOT | path join "bin" | path type) == "dir" {
+    $env.PATH = ($env.PATH | prepend ($env.PYENV_ROOT | path join "bin")) }
+  mkdir ($nu.data-dir | path join "vendor/autoload")
+  pyenv init - nu | save --force ($nu.data-dir | path join "vendor/autoload/pyenv.nu")
   ~~~
+
+  This sets up the shims, completions and the `pyenv` command that runs
+  `pyenv shell` and `pyenv rehash` in the current shell.
+  Third-party subcommands that change the shell's state (like
+  `pyenv activate` from Pyenv-Virtualenv) only print POSIX shell code,
+  so they report an error in Nushell.
 
   </details>
 

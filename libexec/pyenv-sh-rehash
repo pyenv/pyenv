@@ -9,6 +9,11 @@ fi
 
 shell="$(basename "${PYENV_SHELL:-${SHELL:-}}")"
 
+# Nushell cannot evaluate code, so rehash here and print nothing for it.
+if [ "$shell" = "nu" ]; then
+  exec pyenv-rehash
+fi
+
 # When pyenv shell integration is enabled, delegate to pyenv-rehash,
 # then tell the shell to empty its command lookup cache.
 case "$shell" in

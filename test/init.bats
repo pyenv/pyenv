@@ -73,6 +73,34 @@ OUT
   assert_line 'iex ((pyenv init -) -join "`n")'
 }
 
+@test "setup shell completions (nu)" {
+  run pyenv-init - nu
+  assert_success
+  assert_line "source \"${_PYENV_INSTALL_PREFIX}/completions/pyenv.nu\""
+  assert_line 'def --env --wrapped pyenv [...args: string@"nu-complete pyenv"] {'
+}
+
+@test "nu instructions" {
+  export PYENV_ROOT="$HOME/.pyenv"
+  run pyenv-init nu
+  assert [ "$status" -eq 1 ]
+  assert_line '$env.PYENV_ROOT = ($env.HOME | path join ".pyenv")'
+  assert_line 'pyenv init - nu | save --force ($nu.data-dir | path join "vendor/autoload/pyenv.nu")'
+}
+
+@test "nu instructions quote custom PYENV_ROOT" {
+  export PYENV_ROOT='/tmp/pyenv$root/"quote"\dir'
+  run pyenv-init nu
+  assert [ "$status" -eq 1 ]
+  assert_line '$env.PYENV_ROOT = "/tmp/pyenv$root/\"quote\"\\dir"'
+}
+
+@test "install setup is not supported for nu" {
+  run pyenv-init --install nu
+  assert_failure
+  assert_line "pyenv: cannot automatically configure startup files for nu"
+}
+
 @test "shell detection for installer" {
   run pyenv-init --detect-shell
   assert_success
@@ -387,6 +415,13 @@ OUT
   assert_line '$Env:PATH="'${PYENV_ROOT}'/shims:$Env:PATH"'
 }
 
+@test "adds shims to PATH (nu)" {
+  export PATH="${BATS_TEST_DIRNAME}/../libexec:/usr/bin:/bin:/usr/local/bin"
+  run pyenv-init - nu
+  assert_success
+  assert_line '$env.PATH = ($env.PATH | split row (char esep) | prepend "'${PYENV_ROOT}'/shims")'
+}
+
 @test "removes existing shims from PATH" {
   OLDPATH="$PATH"
   export PATH="${BATS_TEST_DIRNAME}/nonexistent:${PYENV_ROOT}/shims:$PATH"
@@ -420,6 +455,17 @@ echo "\$PATH"
 iex ((pyenv init -) -join "\`n")
 echo "\$Env:PATH"
 !
+  assert_success
+  assert_output "${PYENV_ROOT}/shims:${BATS_TEST_DIRNAME}/nonexistent:${OLDPATH//${PYENV_ROOT}\/shims:/}"
+}
+
+@test "removes existing shims from PATH (nu)" {
+  command -v nu >/dev/null || skip "-- nu not installed"
+  OLDPATH="$PATH"
+  export PATH="${BATS_TEST_DIRNAME}/nonexistent:${PYENV_ROOT}/shims:$PATH"
+  mkdir -p "$PYENV_TEST_DIR"
+  pyenv-init - nu > "${PYENV_TEST_DIR}/init.nu"
+  run nu --no-config-file -c "source '${PYENV_TEST_DIR}/init.nu'; print (\$env.PATH | str join (char esep))"
   assert_success
   assert_output "${PYENV_ROOT}/shims:${BATS_TEST_DIRNAME}/nonexistent:${OLDPATH//${PYENV_ROOT}\/shims:/}"
 }
@@ -506,6 +552,26 @@ echo "\$Env:PATH"
   assert_output "${PATH}"
 }
 
+@test "adds shims to PATH with --no-push-path if they're not on PATH (nu)" {
+  command -v nu >/dev/null || skip "-- nu not installed"
+  export PATH="${BATS_TEST_DIRNAME}/../libexec:$(dirname "$(command -v nu)"):/usr/bin:/bin:/usr/local/bin"
+  mkdir -p "$PYENV_TEST_DIR"
+  pyenv-init - nu --no-push-path > "${PYENV_TEST_DIR}/init.nu"
+  run nu --no-config-file -c "source '${PYENV_TEST_DIR}/init.nu'; print (\$env.PATH | str join (char esep))"
+  assert_success
+  assert_output "${PYENV_ROOT}/shims:${PATH}"
+}
+
+@test "doesn't change PATH with --no-push-path if shims are already on PATH (nu)" {
+  command -v nu >/dev/null || skip "-- nu not installed"
+  export PATH="${BATS_TEST_DIRNAME}/../libexec:$(dirname "$(command -v nu)"):/usr/bin:${PYENV_ROOT}/shims:/bin:/usr/local/bin"
+  mkdir -p "$PYENV_TEST_DIR"
+  pyenv-init - nu --no-push-path > "${PYENV_TEST_DIR}/init.nu"
+  run nu --no-config-file -c "source '${PYENV_TEST_DIR}/init.nu'; print (\$env.PATH | str join (char esep))"
+  assert_success
+  assert_output "${PATH}"
+}
+
 @test "outputs sh-compatible syntax" {
   run pyenv-init - bash
   assert_success
@@ -544,4 +610,22 @@ echo
   assert_success
   refute_line '  switch "$command"'
   refute_line '  case "$command" in'
+}
+
+@test "outputs nu-specific syntax (nu)" {
+  create_stub pyenv-commands <<!
+echo -e 'rehash\nshell'
+!
+  run pyenv-init - nu
+  assert_success
+  assert_line '  if $command in ["rehash" "shell"] {'
+  refute_line '  switch "$command"'
+  refute_line '  case "$command" in'
+
+  create_stub pyenv-commands <<!
+echo
+!
+  run pyenv-init - nu
+  assert_success
+  assert_line '  if $command in [] {'
 }
