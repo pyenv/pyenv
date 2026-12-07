@@ -74,6 +74,21 @@ python
 OUT
 }
 
+@test "preserves shims when executable discovery fails" {
+  mkdir -p "${PYENV_ROOT}/shims" "${BATS_TEST_TMPDIR}/bin"
+  touch "${PYENV_ROOT}/shims/existing"
+  cat > "${BATS_TEST_TMPDIR}/bin/pyenv-versions" <<'SH'
+#!/usr/bin/env bash
+exit 27
+SH
+  chmod +x "${BATS_TEST_TMPDIR}/bin/pyenv-versions"
+
+  PATH="${BATS_TEST_TMPDIR}/bin:$PATH" run pyenv-rehash
+  [ "$status" -eq 27 ]
+  [ -f "${PYENV_ROOT}/shims/existing" ]
+  [ ! -e "${PYENV_ROOT}/shims/.pyenv-shim" ]
+}
+
 @test "removes stale shims" {
   mkdir -p "${PYENV_ROOT}/shims"
   touch "${PYENV_ROOT}/shims/oldshim1"
