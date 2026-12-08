@@ -969,7 +969,11 @@ package_option() {
 #   Compilers (GCC/Clang) do not read CFLAGS/CPPFLAGS/LDFLAGS directly; these
 #   variables are parsed by downstream build tools:
 #   - GNU/BSD make executes recipes via /bin/sh -c (POSIX shell quoting).
-#   - Autoconf ./configure runs compiler/linker checks via eval (POSIX shell).
+#   - Autoconf ./configure runs compiler/linker checks via a single
+#     `eval "$ac_link"` where `$CFLAGS $CPPFLAGS $LDFLAGS` are unquoted
+#     parameter expansions: the shell performs word splitting and pathname
+#     expansion, NOT quote removal, so literal quotes inside those variables
+#     are passed verbatim to the compiler/linker.
 #   - CPython sysconfig/distutils splits flag vars with shlex.split(posix=True).
 #   - Compiler @file response files (GNU libiberty buildargv / LLVM
 #     TokenizeGNUCommandLine) also support single/double quotes and backslashes.
@@ -1107,8 +1111,8 @@ parse_flags() {
 # Shell-quote a single flag into a named scalar variable only if it is empty or
 # contains whitespace/shell metacharacters. Plain flags (e.g. -I/opt/include,
 # -Wl,-rpath,/opt/lib) are left unquoted; special values use POSIX single
-# quoting ('...' with embedded ' escaped as '\''), which is understood
-# uniformly by /bin/sh, make, Autoconf ./configure, and Python's shlex.split.
+# quoting ('...' with embedded ' escaped as '\''), which round-trips cleanly
+# through parse_flags (used by filter_flag_var on *_OPTS variables).
 quote_flag() {
   local _qf_dest="$1"
   local _qf_arg="$2"
@@ -1149,26 +1153,41 @@ format_flags() {
   printf -v "$_ff_dest" '%s' "$_ff_out"
 }
 
+# Append arguments as space-separated unquoted flags to an exported compiler or
+# linker flag envvar (CFLAGS, CPPFLAGS, LDFLAGS, LIBS). Do not add shell quotes
+# here: Autoconf ./configure expands $CFLAGS/$CPPFLAGS/$LDFLAGS/$LIBS unquoted
+# inside a single `eval` pass (which does not perform quote removal on expanded
+# variable values), so literal quotes would be passed verbatim to the compiler
+# or linker and break builds for prefixes containing characters like `[`, `~`,
+# or `#`.
 append_flags() {
   local _af_var="$1"
   shift
-  local _af_formatted
-  format_flags _af_formatted "$@"
-  if [ -n "$_af_formatted" ]; then
+  local _af_joined="" _af_arg
+  for _af_arg in "$@"; do
+    [ -n "$_af_arg" ] || continue
+    _af_joined="${_af_joined:+$_af_joined }${_af_arg}"
+  done
+  if [ -n "$_af_joined" ]; then
     local _af_cur="${!_af_var}"
-    printf -v "$_af_var" '%s' "${_af_cur:+$_af_cur }${_af_formatted}"
+    printf -v "$_af_var" '%s' "${_af_cur:+$_af_cur }${_af_joined}"
     export "$_af_var"
   fi
 }
 
+# Prepend arguments as space-separated unquoted flags to an exported compiler
+# or linker flag envvar (see append_flags for why flags are left unquoted).
 prepend_flags() {
   local _pf_var="$1"
   shift
-  local _pf_formatted
-  format_flags _pf_formatted "$@"
-  if [ -n "$_pf_formatted" ]; then
+  local _pf_joined="" _pf_arg
+  for _pf_arg in "$@"; do
+    [ -n "$_pf_arg" ] || continue
+    _pf_joined="${_pf_joined:+$_pf_joined }${_pf_arg}"
+  done
+  if [ -n "$_pf_joined" ]; then
     local _pf_cur="${!_pf_var}"
-    printf -v "$_pf_var" '%s' "${_pf_formatted}${_pf_cur:+ $_pf_cur}"
+    printf -v "$_pf_var" '%s' "${_pf_joined}${_pf_cur:+ $_pf_cur}"
     export "$_pf_var"
   fi
 }
