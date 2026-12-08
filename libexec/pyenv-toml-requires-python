@@ -155,9 +155,10 @@ unsupported() {
 ops=()
 versions=()
 allow_pre=
-IFS=, read -r -a clauses <<<"$spec"
+# Drop all whitespace first: `read' stops at the first newline, and a TOML
+# string can hold a newline (an escaped \n or a multi-line string)
+IFS=, read -r -a clauses <<<"${spec//[[:space:]]/}"
 for clause in ${clauses[@]+"${clauses[@]}"}; do
-  clause="${clause//[[:space:]]/}"
   if [[ -z $clause ]]; then continue; fi
   if [[ $clause == ===* || ! $clause =~ $re_op ]]; then unsupported "$clause"; fi
   op="${BASH_REMATCH[1]}"

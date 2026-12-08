@@ -15,7 +15,8 @@ if [[ $# -ne 4 || $1 != get || $2 != --raw || $4 != project.requires-python ]]; 
 fi
 value="$(sed -n 's/^requires-python = "\(.*\)"$/\1/p' "$3")"
 [[ -n $value ]] || exit 1
-echo "$value"
+# Expand escapes such as \n, like a TOML basic string
+printf '%b\n' "$value"
 !
   PATH="${PYENV_TEST_DIR}/toml-cli:$PATH"
 }
@@ -78,6 +79,22 @@ pyenv: no \`requires-python' found in \`${PYENV_TEST_DIR}/myproject/pyproject.to
 3.12.1
 3.13.0
 !
+}
+
+@test "reads a requires-python value that spans lines" {
+  write_pyproject '>=3.12,\n<3.13'
+  stub_installed 3.11.9 3.12.4 3.13.0
+  run pyenv-toml-requires-python
+  assert_success "3.12.4"
+}
+
+@test "python3 fallback reads a requires-python value that spans lines" {
+  PATH="$(path_without toml)"
+  skip_without_tomllib
+  write_pyproject '>=3.12,\n<3.13'
+  stub_installed 3.11.9 3.12.4 3.13.0
+  run pyenv-toml-requires-python
+  assert_success "3.12.4"
 }
 
 @test "uses the nearest pyproject.toml in a parent directory" {

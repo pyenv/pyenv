@@ -411,7 +411,7 @@ of the nearest `pyproject.toml` (in the current directory or its parents), newes
     3.11.9
     3.12.4
 
-    $ pyenv install $(pyenv toml-requires-python --known | tail -n1)
+    $ v=$(pyenv toml-requires-python --known | tail -n1) && [ -n "$v" ] && pyenv install "$v"
 
 Reading `pyproject.toml` needs `toml` from [toml-cli](https://github.com/gnprice/toml-cli)
 or, if that isn't found, a `python3` on `PATH` with `tomllib` (Python 3.11+).
