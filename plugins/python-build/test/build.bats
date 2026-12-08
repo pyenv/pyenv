@@ -2043,8 +2043,60 @@ DEF
   assert_success
 }
 
-@test "Xcode SDK zlib quotes SDKROOT containing spaces" {
-  export SDKROOT="${BATS_TEST_TMPDIR}/Xcode 15/MacOSX.sdk"
+@test "install prefix with shell metacharacters does not quote CPPFLAGS, LDFLAGS, or LIBS" {
+  local special_prefix="${BATS_TEST_TMPDIR}/pfx[a~#b]/py"
+  mkdir -p "$special_prefix"
+  local args_log="${BATS_TEST_TMPDIR}/ac-link-args.log"
+  local pkg_dir="${BATS_TEST_TMPDIR}/pkg"
+  mkdir -p "$pkg_dir"
+
+  # Simulate Autoconf ./configure's single-pass `eval "$ac_link"` expansion of
+  # $CFLAGS/$CPPFLAGS/$LDFLAGS/$LIBS: parameter expansion does not strip literal quotes.
+  executable "$pkg_dir/configure" <<OUT
+#!$BASH
+ac_link='printf "[%s]\\n" \$CPPFLAGS \$LDFLAGS \$LIBS'
+eval "\$ac_link" > "$args_log"
+OUT
+
+  stub uname '-s : echo Linux'
+  stub "$MAKE" \
+    " : true" \
+    "install : true"
+
+  export -n CFLAGS CPPFLAGS LDFLAGS LIBS
+  run_inline_definition "$special_prefix" <<DEF
+cd "$pkg_dir"
+build_package_standard Python-3.12.0
+DEF
+  assert_success
+
+  unstub uname
+  unstub make
+
+  run cat "$args_log"
+  assert_success
+  assert_output <<OUT
+[-I${special_prefix}/include]
+[-L${special_prefix}/lib]
+[-Wl,-rpath,${special_prefix}/lib]
+[-L${special_prefix}/lib]
+[-Wl,-rpath,${special_prefix}/lib]
+OUT
+}
+
+@test "append_flags and prepend_flags join unquoted non-empty flags" {
+  run_inline_definition <<'DEF'
+unset TEST_FLAGS
+append_flags TEST_FLAGS "-I/tmp/pfx[a/include" "" "-I/tmp/pfx~#b/include"
+prepend_flags TEST_FLAGS "-I/tmp/first[0]/include" ""
+printf '%s\n' "$TEST_FLAGS"
+DEF
+  assert_success
+  assert_output "-I/tmp/first[0]/include -I/tmp/pfx[a/include -I/tmp/pfx~#b/include"
+}
+
+@test "Xcode SDK zlib passes SDKROOT unquoted in CFLAGS and LDFLAGS" {
+  export SDKROOT="${BATS_TEST_TMPDIR}/Xcode[15]/MacOSX.sdk"
   mkdir -p "$SDKROOT"
 
   run_inline_definition <<'DEF'
@@ -2056,8 +2108,8 @@ DEF
   assert_success
   assert_output <<OUT
 python-build: use zlib from xcode sdk
--isysroot '$SDKROOT'
--isysroot '$SDKROOT'
+-isysroot $SDKROOT
+-isysroot $SDKROOT
 OUT
 }
 
