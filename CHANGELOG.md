@@ -1,5 +1,44 @@
 # Version History
 
+## Release v2.9.0
+* python_build: Build bundled OpenSSL with --libdir=lib by @native-api in https://github.com/pyenv/pyenv/pull/3630
+* python-build: don't fall back to `openssl` formula by @native-api in https://github.com/pyenv/pyenv/pull/3631
+* pyenv-versions: add `-k/--known` as an alias to `pyenv install --list` by @rohitmulani63-ops in https://github.com/pyenv/pyenv/pull/3634
+* python-build: fix false documentation about the effect of `PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM` by @native-api in https://github.com/pyenv/pyenv/pull/3635
+* python-build: add PYTHON_BUILD_MIRROR_NO_FALLBACK by @rohitmulani63-ops in https://github.com/pyenv/pyenv/pull/3620
+* init: Improve zsh init performance by @issenn in https://github.com/pyenv/pyenv/pull/3638
+* python-build: honor custom dependency header flags by @Rajatendu1 in https://github.com/pyenv/pyenv/pull/3633
+* pyenv-do: add as an alias to `PYENV_VERSION=<version> pyenv exec` by @macayu17 in https://github.com/pyenv/pyenv/pull/3639
+* exec/which: don't launch the same lookups twice per shim call by @b84330808 in https://github.com/pyenv/pyenv/pull/3636
+* pyenv-install: exclude alpha prereleases when resolving :latest by @JeremyL691 in https://github.com/pyenv/pyenv/pull/3640
+* python-build: log configure and make invocations, with build variables (only flavors using the CPython build command) by @rohitmulani63-ops in https://github.com/pyenv/pyenv/pull/3641
+* init: explain what --install does and check every file before changing any by @rohitmulani63-ops in https://github.com/pyenv/pyenv/pull/3644
+* Add GraalPy 25.6.5 and 25.0.5.1 by @msimacek in https://github.com/pyenv/pyenv/pull/3653
+* python-build: Add rustpython-dev by @rohitmulani63-ops in https://github.com/pyenv/pyenv/pull/3642
+* python-build: print configure and make commands to the console (without envvars) by @rohitmulani63-ops in https://github.com/pyenv/pyenv/pull/3645
+* python-build: miscellaneous fixes by @macayu17 in https://github.com/pyenv/pyenv/pull/3651
+* python-build: Add RustPython releases and add_rustpython.py by @rohitmulani63-ops in https://github.com/pyenv/pyenv/pull/3654
+* python-build: log and print the build commands of the other flavors too by @rohitmulani63-ops in https://github.com/pyenv/pyenv/pull/3655
+* python-build: rustpython: also link the ABI-tagged stdlib dir by @rohitmulani63-ops in https://github.com/pyenv/pyenv/pull/3656
+* pyenv-binary: add a command to find published packages by @macayu17 in https://github.com/pyenv/pyenv/pull/3573
+* pyenv-install: fix not cleaning up a failed build with `-s` when a preceding version exists by @NotAFlightRisk in https://github.com/pyenv/pyenv/pull/3647
+* pyenv-latest: filter candidates in Bash instead of a pipeline per step by @macayu17 in https://github.com/pyenv/pyenv/pull/3643
+* add_pypy, PyPy 8.0.0: move stock error function into python-build by @wozhenbang2004 in https://github.com/pyenv/pyenv/pull/3648
+* whence: don't launch pyenv-prefix for every installed version by @macayu17 in https://github.com/pyenv/pyenv/pull/3657
+* pyenv-binary: fix errors from unset $1 under `set -u` by @JeremyL691 in https://github.com/pyenv/pyenv/pull/3664
+* pyenv-versions: fix envs showing as full paths when the versions dir is a symlink by @NotAFlightRisk in https://github.com/pyenv/pyenv/pull/3663
+* List only executable files in `pyenv commands` by @aslanmuradov in https://github.com/pyenv/pyenv/pull/3669
+* local: Add --add, --append, and --prepend options; deduplicate version lists before writing by @RainyMarks in https://github.com/pyenv/pyenv/pull/3659
+* uninstall: reject invalid version names that would match the version dir or its ancestor by @imeerkhurram in https://github.com/pyenv/pyenv/pull/3666
+* CI: modified_scripts: use read-only token by @Totara-thib in https://github.com/pyenv/pyenv/pull/3665
+* Add --prerelease option to `pyenv latest` and `pyenv install` by @RainyMarks in https://github.com/pyenv/pyenv/pull/3658
+* python-build: parse flag environment variables into arrays by @RainyMarks in https://github.com/pyenv/pyenv/pull/3660
+* which: resolve the version name only once and only if there are hooks by @sqa2022 in https://github.com/pyenv/pyenv/pull/3672
+* Document free-threaded CPython installations by @fuadsn in https://github.com/pyenv/pyenv/pull/3670
+* python-build: do not shell-quote exported compiler/linker flags by @RainyMarks in https://github.com/pyenv/pyenv/pull/3697
+* Add CPython 3.14.11, 3.15.3 by @pyenv-bot[bot] in https://github.com/pyenv/pyenv/pull/3698
+* Add PyPy 8.1.1 by @native-api in https://github.com/pyenv/pyenv/pull/3703
+
 ## Release v2.8.15
 * Add miniconda3 26.9.3, 26.9.4 by @native-api in https://github.com/pyenv/pyenv/pull/3607
 * Add miniforge3 26.7.2-1, 26.9.4-0, 26.9.4-1 by @native-api in https://github.com/pyenv/pyenv/pull/3608
