@@ -1,0 +1,64 @@
+VERSION='8.1.1'
+PYVER='3.12'
+
+# https://www.pypy.org/checksums.html
+aarch64_hash=f1841c126cc6c55eac52832c59c54afd62960f8672fc7a25b872ee1756fdf5d7
+linux32_hash=ed9106da2db85832a7b8ddbf9d164178f4f5b2da1b909616b8641be3bf7e6b9b
+linux64_hash=19c877d8afcdf15bd7a05cb757ed7a8ad78a2f974cbbef942c3fc7b1c8586b99
+osarm64_hash=4c736b9d1e72084da2ccbd2c2bc934c808d40968fef79ef6638f4aa52472acdd
+osx64_hash=970be853cbafa76d7218a929ef8e7997a1852ab8578ee0f2d9cacbe01cc4015e
+
+### end of manual settings - following lines same for every download
+
+function pypy_pkg_data {
+    # pypy architecture tag
+    local ARCH="${1}"
+    local basever="pypy${PYVER}-v${VERSION}"
+
+    # defaults
+    local cmd='install_package'  # use gz
+    local pkg="${ARCH}" # assume matches
+    local ext='tar.gz'
+    local hash='' # undefined
+
+    # select the hash, fix pkg if not match ARCH
+    case "${ARCH}" in
+    'linux-aarch64' )
+      hash="${aarch64_hash}"
+      pkg='aarch64'
+      ;;
+    'linux' )
+      hash="${linux32_hash}"
+      pkg='linux32'
+      ;;
+    'linux64' )
+      hash="${linux64_hash}"
+      ;;
+    'osarm64' )
+      hash="${osarm64_hash}"
+      pkg='macos_arm64'
+      ;;
+    'osx64' )
+      if require_osx_version "10.15"; then
+        hash="${osx64_hash}"
+        pkg='macos_x86_64'
+      else
+        pypy_binary_unavailable "${ARCH}, OS X < 10.15" "${BASH_SOURCE[0]##*/}-src"
+      fi
+      ;;
+    * )
+      pypy_binary_unavailable "${ARCH}" "${BASH_SOURCE[0]##*/}-src"
+      ;;
+    esac
+
+    local baseurl="https://downloads.python.org/pypy/${basever}"
+
+    # result - command, package dir, url+hash
+    echo "${cmd}" "${basever}-${pkg}" "${baseurl}-${pkg}.${ext}#${hash}"
+}
+
+# determine command, package directory, url+hash
+declare -a pd="$(pypy_pkg_data "$(pypy_architecture 2>/dev/null || true)")"
+
+# install
+${pd[0]} "${pd[1]}" "${pd[2]}" 'pypy' "verify_py${PYVER//./}" 'ensurepip'
