@@ -1,0 +1,27 @@
+name: Add RustPython versions
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '55 */4 * * *'
+  pull_request:
+    paths:
+      - .github/workflows/add_rustpython.yml
+      - .github/workflows/add_distribution_versions.yml
+      - plugins/python-build/scripts/add_rustpython.py
+      - plugins/python-build/scripts/test_add_rustpython.py
+      - plugins/python-build/scripts/requirements.txt
+      - 'plugins/python-build/share/python-build/rustpython-*'
+
+permissions:
+  contents: read
+
+jobs:
+  add_rustpython:
+    uses: ./.github/workflows/add_distribution_versions.yml
+    with:
+      distribution: RustPython
+      definition-paths: plugins/python-build/share/python-build/rustpython-*
+      no-change-exit-code: 1
+    secrets:
+      PYENV_BOT_PRIVATE_KEY: ${{ secrets.PYENV_BOT_PRIVATE_KEY }}
