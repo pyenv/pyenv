@@ -7,4 +7,4 @@ requests
 sortedcontainers
 tqdm
 jc
-sigstore>=3.3.0
+sigstore>=3.3.0; python_version >= "3.9"

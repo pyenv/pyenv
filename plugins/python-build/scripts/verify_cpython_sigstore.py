@@ -283,10 +283,10 @@ def main(argv: list[str] | None = None) -> int:
             verify_definition(version_name, share_dir=args.share_dir, verified_cache=verified_cache)
         except SigstoreNetworkError as exc:
             logger.error("[NETWORK ERROR] %s: %s", version_name, exc)
-            exit_code = exit_code or 2
+            exit_code = 2
         except SigstoreVerificationError as exc:
             logger.error("[VERIFICATION FAILED] %s: %s", version_name, exc)
-            exit_code = 1
+            exit_code = exit_code or 1
     return exit_code
 
 
