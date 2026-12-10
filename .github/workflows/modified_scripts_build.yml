@@ -87,6 +87,21 @@ jobs:
           echo "versions=`echo "${{ env.versions }}" | jq -R . | jq -sc .`" >> $GITHUB_OUTPUT
           echo "versions_cpython_only=`echo "${{ env.versions_cpython_only }}" | jq -R . | jq -sc .`" >> $GITHUB_OUTPUT
           echo 'versions_macos_build_exclude=${{ env.versions_macos_build_exclude_json }}' >> $GITHUB_OUTPUT
+  verify_cpython_sigstore:
+    needs: discover_modified_scripts
+    if: needs.discover_modified_scripts.outputs.versions_cpython_only != '[""]'
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: 3
+      - name: Install Sigstore verification dependencies
+        run: pip install packaging requests 'sigstore>=3.3.0'
+      - name: Verify CPython Sigstore signatures
+        env:
+          VERSIONS_JSON: ${{ needs.discover_modified_scripts.outputs.versions_cpython_only }}
+        run: python plugins/python-build/scripts/verify_cpython_sigstore.py --versions-json-env VERSIONS_JSON
   macos_build:
     needs: discover_modified_scripts
     if: needs.discover_modified_scripts.outputs.versions != '[""]'

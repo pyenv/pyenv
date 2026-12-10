@@ -31,6 +31,8 @@ import requests_html
 import sortedcontainers
 import tqdm
 
+import verify_cpython_sigstore
+
 logger = logging.getLogger(__name__)
 
 CUTOFF_VERSION=packaging.version.Version('3.10')
@@ -77,6 +79,16 @@ def adapt_script(version: packaging.version.Version,
                 return
             new_package_name, new_package_url = matched_download.package_name, matched_download.url
             new_package_hash = Url.sha256_url(new_package_url, VersionDirectory.session)
+            try:
+                verify_cpython_sigstore.verify_artifact(
+                    version,
+                    new_package_url,
+                    new_package_hash,
+                    session=VersionDirectory.session,
+                )
+            except verify_cpython_sigstore.SigstoreError as exc:
+                logger.error(f"Sigstore verification failed for {new_package_url}: {exc}")
+                return None
 
             verify_py_suffix = str(version.major)+str(version.minor)
 
@@ -281,10 +293,16 @@ def main():
     )
 
     logger.info("Versions to add:\n"+pprint.pformat(versions_to_add))
-    result = False
+    added = False
+    failed = False
     for version_to_add in versions_to_add:
-        result = add_version(version_to_add) or result
-    return int(not result)
+        if add_version(version_to_add):
+            added = True
+        else:
+            failed = True
+    if failed:
+        return 2
+    return int(not added)
 
 
 def get_pending_versions() -> typing.Set[packaging.version.Version]:
