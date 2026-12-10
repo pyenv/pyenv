@@ -553,6 +553,29 @@ make install
 OUT
 }
 
+@test "readline is linked from MacPorts when inactive versions are also installed" {
+  cached_tarball "Python-3.6.2"
+
+  stub uname '-s : echo Darwin'
+  stub sw_vers '-productVersion : echo 1010'
+  stub port '-q installed openssl3 : false' '-q installed openssl : false'
+  stub port "-q installed readline : printf '  readline @8.2.013_0\n  readline @8.3.006_0 (active)\n'"
+  for i in {1..2}; do stub port false; done
+  stub_make_install
+  export PYTHON_BUILD_SKIP_HOMEBREW=1
+
+  run_inline_definition <<DEF
+install_package "Python-3.6.2" "http://python.org/ftp/python/3.6.2/Python-3.6.2.tar.gz"
+DEF
+  assert_success
+  assert_output_contains "python-build: use readline from MacPorts"
+
+  unstub uname
+  unstub sw_vers
+  unstub port
+  unstub make
+}
+
 @test "ncurses is linked from MacPorts" {
   cached_tarball "Python-3.6.2"
 

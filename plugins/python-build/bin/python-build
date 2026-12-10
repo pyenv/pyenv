@@ -191,6 +191,12 @@ can_use_macports() {
   PYTHON_BUILD_SKIP_MACPORTS=1; return 1
 }
 
+# MacPorts can have multiple versions of a port installed at once but only one
+# can be active. Succeed if any of them are active.
+macports_has_active() {
+  port -q installed "$1" | grep -qF '(active)'
+}
+
 locked_in() {
   if [[ -z "$1" ]]; then
     [[ -n $_PYTHON_BUILD_ECOSYSTEM_LOCKED_IN ]]
@@ -2172,7 +2178,7 @@ use_homebrew_yaml() {
 
 use_macports_yaml() {
   can_use_macports || return 1
-  if [[ $(port -q installed libyaml | awk '{print $3}') == "(active)" ]]; then
+  if macports_has_active libyaml; then
     echo "python-build: use libyaml from MacPorts"
     lock_in macports
   else
@@ -2244,7 +2250,7 @@ use_homebrew_readline() {
 use_macports_readline() {
   can_use_macports || return 1
   if ! configured_with_package_dir "python" "readline/rlconf.h"; then
-    if [[ $(port -q installed readline | awk '{print $3}') == "(active)" ]]; then
+    if macports_has_active readline; then
       echo "python-build: use readline from MacPorts"
       lock_in macports
     else
@@ -2268,7 +2274,7 @@ use_homebrew_ncurses() {
 
 use_macports_ncurses() {
   can_use_macports || return 1
-  if [[ $(port -q installed ncurses | awk '{print $3}') == "(active)" ]]; then
+  if macports_has_active ncurses; then
     echo "python-build: use ncurses from MacPorts"
     lock_in macports
   else
@@ -2389,7 +2395,7 @@ use_macports_openssl() {
   local prefix="${port_location%/bin/port}"
   # MacPorts uses a different package naming convention and does not use the @ symbol.
   for openssl in ${PYTHON_BUILD_MACPORTS_OPENSSL_FORMULA:-openssl3 openssl}; do
-    if [[ $(port -q installed ${openssl} | awk '{print $3}') == "(active)" ]]; then
+    if macports_has_active ${openssl}; then
       echo "python-build: use ${openssl} from MacPorts"
       if [[ -n "${PYTHON_BUILD_CONFIGURE_WITH_OPENSSL:-}" ]]; then
         # configure script of newer CPython versions support `--with-openssl`
@@ -2543,7 +2549,7 @@ osx_using_default_compiler() {
 
 use_macports_zlib() {
   can_use_macports || return 1
-  if [[ $(port -q installed zlib | awk '{print $3}') == "(active)" ]]; then
+  if macports_has_active zlib; then
     echo "python-build: use zlib from MacPorts"
     lock_in macports
   else
