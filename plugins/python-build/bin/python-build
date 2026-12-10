@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Usage: python-build [-kpv] <definition> <prefix>
+# Usage: python-build [-kpv] [--strict] <definition> <prefix>
 #        python-build --definitions
 #        python-build --version
 #
@@ -12,6 +12,7 @@
 #   --definitions    List all built-in definitions
 #   --version        Show version of python-build
 #   -g/--debug       Build a debug version
+#   --strict         Fail if Python extension modules fail to build or import
 #
 
 PYTHON_BUILD_VERSION="2.9.0"
@@ -946,7 +947,13 @@ build_package() {
   [ -n "$HAS_PATCH" ] && apply_patch "$package_name" <(cat "${package_name}.patch")
 
   for command in $commands; do
-    "build_package_${command}" "$package_name"
+    if [[ "$command" == verify_py* ]]; then
+      CHECKED_PYTHON_MODULES=" "
+      "build_package_${command}" "$package_name"
+      verify_strict_python_modules
+    else
+      "build_package_${command}" "$package_name"
+    fi
   done
 }
 
@@ -1392,10 +1399,20 @@ build_package_standard_build() {
       ${pkg_configure_opts[@]+"${pkg_configure_opts[@]}"} || return 1
   ) >&4 2>&1
 
+  local log_start_line=0
+  if [ "$package_var_name" = "PYTHON" ] && [ "$STRICT_EXTENSION_MODE" = "all" ] && [ -f "$LOG_PATH" ]; then
+    log_start_line="$(wc -l < "$LOG_PATH" 2>/dev/null || echo 0)"
+    log_start_line="${log_start_line//[^0-9]/}"
+  fi
+
   { log_and_run "$MAKE" "${!PACKAGE_MAKE_OPTS_ARRAY}" \
       ${make_opts[@]+"${make_opts[@]}"} \
       ${pkg_make_opts[@]+"${pkg_make_opts[@]}"}
   } >&4 2>&1
+
+  if [ "$package_var_name" = "PYTHON" ] && [ "$STRICT_EXTENSION_MODE" = "all" ]; then
+    check_python_build_extensions "${log_start_line:-0}"
+  fi
 }
 
 build_package_standard_install() {
@@ -2768,8 +2785,87 @@ verify_python() {
   fi
 }
 
+init_strict_extensions() {
+  STRICT_EXTENSION_MODE=""
+  STRICT_EXTENSION_LIST=()
+  if [ -n "$STRICT_EXTENSIONS" ]; then STRICT_EXTENSION_MODE="all"; return 0; fi
+  local raw="${PYTHON_BUILD_STRICT_EXTENSIONS:-}"
+  [ -n "$raw" ] || return 0
+  local glob_was_off=0 saved_ifs="$IFS" mod valid_mod_re='^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$'
+  local -a tokens=()
+  case "$-" in *f*) glob_was_off=1 ;; esac
+  set -f; IFS=$' \t\n'; tokens=(${raw//,/ }); IFS="$saved_ifs"
+  [ "$glob_was_off" -eq 1 ] || set +f
+  if [ "${#tokens[@]}" -eq 0 ]; then return 0; fi
+  if [ "${#tokens[@]}" -eq 1 ]; then
+    case "${tokens[0]}" in
+      0 | [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo] ) return 0 ;;
+      1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Aa][Ll][Ll] ) STRICT_EXTENSION_MODE="all"; return 0 ;;
+    esac
+  fi
+  for mod in "${tokens[@]}"; do
+    if ! [[ "$mod" =~ $valid_mod_re ]]; then
+      echo "python-build: invalid module name in PYTHON_BUILD_STRICT_EXTENSIONS: ${mod}" >&2
+      return 1
+    fi
+    STRICT_EXTENSION_LIST[${#STRICT_EXTENSION_LIST[@]}]="$mod"
+  done
+  STRICT_EXTENSION_MODE="list"
+}
+
+is_strict_extension_module() {
+  if [ "$STRICT_EXTENSION_MODE" != "list" ]; then return 1; fi
+  local req
+  for req in ${STRICT_EXTENSION_LIST[@]+"${STRICT_EXTENSION_LIST[@]}"}; do
+    if [ "$req" = "$1" ] || [ "$req" = "_${1}" ]; then return 0; fi
+  done
+  return 1
+}
+
+check_python_build_extensions() {
+  if [ ! -f "$LOG_PATH" ]; then return 0; fi
+  local failed_modules
+  failed_modules="$(awk -v start="${1:-0}" '
+    NR <= (start + 0) { next }
+    { sub(/\r$/, "") }
+    $0 == "Failed to build these modules:" ||
+    $0 == "Following modules built successfully but were removed because they could not be imported:" {
+      in_block = 1; next
+    }
+    in_block {
+      if ($0 ~ /^[[:space:]]*$/) { in_block = 0; next }
+      for (i = 1; i <= NF; i++) if ($i !~ /^[A-Za-z_][A-Za-z0-9_]*$/) { in_block = 0; next }
+      for (i = 1; i <= NF; i++) if (!seen[$i]++) mods = (mods == "" ? $i : mods " " $i)
+    }
+    END { print mods }
+  ' "$LOG_PATH" 2>/dev/null || true)"
+  if [ -n "$failed_modules" ]; then
+    { colorize 1 "ERROR"
+      echo ": Failed to build or import Python extension modules: ${failed_modules}"
+      echo
+      echo "Please consult to the Wiki page to fix the problem."
+      echo "https://github.com/pyenv/pyenv/wiki/Common-build-problems"
+      echo
+    } >&3
+    return 1
+  fi
+}
+
+verify_strict_python_modules() {
+  if [ "$STRICT_EXTENSION_MODE" != "list" ]; then return 0; fi
+  local mod
+  for mod in ${STRICT_EXTENSION_LIST[@]+"${STRICT_EXTENSION_LIST[@]}"}; do
+    case " ${CHECKED_PYTHON_MODULES:-} " in *" ${mod} "*) continue ;; esac
+    verify_python_module "$mod"
+  done
+}
+
 try_python_module() {
-  if ! "$PYTHON_BIN" -c "import $1"; then
+  if is_strict_extension_module "$1"; then
+    verify_python_module "$@"
+    return $?
+  fi
+  if ! "$PYTHON_BIN" -c 'import sys; __import__(sys.argv[1])' "$1"; then
     { colorize 1 "WARNING"
       echo ": The Python $1 extension was not compiled${3:+ $3}. Missing the ${2:-$1}?"
       return 0
@@ -2778,9 +2874,9 @@ try_python_module() {
 }
 
 verify_python_module() {
-  if ! "$PYTHON_BIN" -c "import $1"; then
+  if ! "$PYTHON_BIN" -c 'import sys; __import__(sys.argv[1])' "$1"; then
     { colorize 1 "ERROR"
-      echo ": The Python $1 extension was not compiled. Missing the ${2:-$1}?"
+      echo ": The Python $1 extension was not compiled${3:+ $3}. Missing the ${2:-$1}?"
       echo
       echo "Please consult to the Wiki page to fix the problem."
       echo "https://github.com/pyenv/pyenv/wiki/Common-build-problems"
@@ -2788,6 +2884,7 @@ verify_python_module() {
       return 1
     } >&3
   fi
+  CHECKED_PYTHON_MODULES="${CHECKED_PYTHON_MODULES:- }${1} _${1} "
 }
 
 # Post-install check for Python 2.1.x
@@ -3057,6 +3154,10 @@ unset HAS_PATCH
 unset DEBUG
 unset IPV4
 unset IPV6
+unset STRICT_EXTENSIONS
+STRICT_EXTENSION_MODE=""
+STRICT_EXTENSION_LIST=()
+CHECKED_PYTHON_MODULES=" "
 
 PYTHON_BUILD_INSTALL_PREFIX="$(abs_dirname "$0")/.."
 
@@ -3096,6 +3197,9 @@ for option in "${OPTIONS[@]}"; do
   "6" | "ipv6")
     IPV6=true
     ;;
+  "strict" )
+    STRICT_EXTENSIONS=true
+    ;;
   "version" )
     version
     exit 0
@@ -3128,6 +3232,8 @@ if [ -z "$PREFIX_PATH" ]; then
 elif [ "${PREFIX_PATH#/}" = "$PREFIX_PATH" ]; then
   PREFIX_PATH="${PWD}/${PREFIX_PATH}"
 fi
+
+init_strict_extensions || exit 1
 
 if [ -z "$TMPDIR" ]; then
   TMP="/tmp"
