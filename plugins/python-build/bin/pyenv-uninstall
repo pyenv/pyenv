@@ -2,11 +2,13 @@
 #
 # Summary: Uninstall Python versions
 #
-# Usage: pyenv uninstall [-f|--force] <version> ...
+# Usage: pyenv uninstall [-f|--force] [-s|--remove-sources] <version> ...
 #
-#    -f  Attempt to remove the specified version without prompting
-#        for confirmation. If the version does not exist, do not
-#        display an error message.
+#    -f, --force           Attempt to remove the specified version without
+#                          prompting for confirmation. If the version does not
+#                          exist, do not display an error message.
+#    -s, --remove-sources  Also remove downloaded sources kept under
+#                          $PYENV_ROOT/sources/<version> (from `install -k`).
 #
 # See `pyenv versions` for a complete list of installed versions.
 #
@@ -16,6 +18,7 @@ set -e
 # Provide pyenv completions
 if [ "$1" = "--complete" ]; then
   echo --force
+  echo --remove-sources
   exec pyenv versions --bare
 fi
 
@@ -24,15 +27,34 @@ usage() {
   [ -z "$1" ] || exit "$1"
 }
 
-if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
-  usage 0
-fi
-
-unset FORCE
-if [ "$1" = "-f" ] || [ "$1" = "--force" ]; then
-  FORCE=true
-  shift
-fi
+unset FORCE REMOVE_SOURCES
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+  -h | --help )
+    usage 0
+    ;;
+  -f | --force )
+    FORCE=true
+    shift
+    ;;
+  -s | --remove-sources )
+    REMOVE_SOURCES=true
+    shift
+    ;;
+  -fs | -sf )
+    FORCE=true
+    REMOVE_SOURCES=true
+    shift
+    ;;
+  -- )
+    shift
+    break
+    ;;
+  * )
+    break
+    ;;
+  esac
+done
 
 [ "$#" -gt 0 ] || usage 1 >&2
 
@@ -92,6 +114,7 @@ uninstall-python() {
 
   local VERSION_NAME="${DEFINITION##*/}"
   local PREFIX="${PYENV_ROOT}/versions/${VERSION_NAME}"
+  local SOURCES="${PYENV_ROOT}/sources/${VERSION_NAME}"
 
   if [ -z "$FORCE" ]; then
     if [ ! -d "$PREFIX" ]; then
@@ -113,6 +136,24 @@ uninstall-python() {
     rm -rf "$PREFIX"
     pyenv-rehash
     echo "pyenv: $VERSION_NAME uninstalled"
+  fi
+
+  if [ -d "$SOURCES" ]; then
+    if [ -n "$REMOVE_SOURCES" ]; then
+      rm -rf "$SOURCES"
+      echo "pyenv: $VERSION_NAME sources removed"
+    elif [ -z "$FORCE" ]; then
+      read -p "pyenv: remove $SOURCES? (y/N) "
+      case "$REPLY" in
+      y | Y | yes | YES )
+        rm -rf "$SOURCES"
+        echo "pyenv: $VERSION_NAME sources removed"
+        ;;
+      * ) ;;
+      esac
+    else
+      echo "pyenv: downloaded sources kept at $SOURCES (pass --remove-sources to remove)" >&2
+    fi
   fi
 
   for hook in "${after_hooks[@]}"; do eval "$hook"; done
