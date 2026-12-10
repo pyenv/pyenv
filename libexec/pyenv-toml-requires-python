@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+# Summary: List the Python versions that satisfy `requires-python' in pyproject.toml
+# Usage: pyenv toml-requires-python [-k|--known]
+#
+# Reads `project.requires-python' from the nearest pyproject.toml (in the
+# current directory or its parents) and prints the installed CPython
+# versions that satisfy it, newest last.
+#
+#   -k/--known      List matching versions known to `pyenv install' instead
+#
+# Reading pyproject.toml needs `toml' from https://github.com/gnprice/toml-cli
+# or, if that isn't found, a `python3' on PATH with `tomllib' (Python 3.11+).
+# Supported operators: ==, !=, <, <=, >, >=, ~=, and `.*' with == and !=.
+# Only plain CPython versions such as 3.12.4 are listed.
+# Prereleases are listed only if the specifier names one.
+#
+# This command does not change which version pyenv selects.
+
+set -euo pipefail
+[ -n "${PYENV_DEBUG:-}" ] && set -x
+
+known=
+
+# Provide pyenv completions
+for arg; do
+  case "$arg" in
+  --complete )
+    echo --known
+    exit ;;
+  -k | --known ) known=1 ;;
+  * )
+    pyenv-help --usage toml-requires-python >&2
+    exit 1
+    ;;
+  esac
+done
+
+find_pyproject() {
+  local root="${1:?}"
+  if [[ $root != /* ]]; then
+    root="$(CDPATH= cd -- "$root" && pwd)"
+  fi
+  root="${root%/}"
+  # when testing root, $root is ""
+  while true; do
+    if [[ -f $root/pyproject.toml ]]; then
+      echo "$root/pyproject.toml"
+      return 0
+    fi
+    [[ -n $root ]] || break
+    root="${root%/*}"
+  done
+  return 1
+}
+
+pyproject="$(find_pyproject "${PYENV_DIR:-$PWD}" || true)"
+if [[ -z $pyproject && ${PYENV_DIR:-$PWD} != "$PWD" ]]; then
+  pyproject="$(find_pyproject "$PWD" || true)"
+fi
+if [[ -z $pyproject ]]; then
+  echo "pyenv: no \`pyproject.toml' found in the current directory or its parents" >&2
+  exit 1
+fi
+
+# Prints `project.requires-python' from $1, or nothing if it isn't set
+read_requires_python() {
+  if command -v toml >/dev/null; then
+    # toml-cli fails without a message if the key is missing
+    local err status=0
+    { err="$(toml get --raw "$1" project.requires-python 2>&1 >&3)" || status=$?; } 3>&1
+    if [[ $status -ne 0 && -n $err ]]; then
+      echo "$err" >&2
+      return 1
+    fi
+  elif command -v python3 >/dev/null && python3 -I -c 'import tomllib' 2>/dev/null; then
+    python3 -I - "$1" <<'!'
+import sys, tomllib
+try:
+    with open(sys.argv[1], "rb") as f:
+        project = tomllib.load(f).get("project")
+except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+    sys.exit("pyenv: cannot read `%s': %s" % (sys.argv[1], e))
+if isinstance(project, dict) and "requires-python" in project:
+    print(project["requires-python"])
+!
+  else
+    echo "pyenv: reading \`pyproject.toml' needs \`toml' (https://github.com/gnprice/toml-cli) or a \`python3' with \`tomllib' (3.11+)" >&2
+    return 1
+  fi
+}
+
+spec="$(read_requires_python "$pyproject")"
+if [[ -z $spec ]]; then
+  echo "pyenv: no \`requires-python' found in \`$pyproject'" >&2
+  exit 1
+fi
+
+re_op='^(~=|==|!=|<=|>=|<|>)(.+)$'
+re_version='^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?$'
+re_wildcard='^[0-9]+(\.[0-9]+)*\.\*$'
+re_pre='(a|b|rc)[0-9]+$'
+
+# Sets _rel (release segments), _pre_kind (0=a, 1=b, 2=rc, 3=final) and _pre_num
+parse_version() {
+  local IFS=.
+  local release="${1%%[abr]*}" pre="${1#"${1%%[abr]*}"}"
+  _rel=($release)
+  _pre_kind=3
+  _pre_num=0
+  case "$pre" in
+  a* ) _pre_kind=0; _pre_num="${pre#a}" ;;
+  b* ) _pre_kind=1; _pre_num="${pre#b}" ;;
+  rc* ) _pre_kind=2; _pre_num="${pre#rc}" ;;
+  esac
+}
+
+# Sets cmp to -1, 0 or 1. Missing release segments count as 0.
+compare_versions() {
+  local -a ra rb
+  local ka na kb nb i n x y
+  parse_version "$1"; ra=("${_rel[@]}"); ka=$_pre_kind; na=$_pre_num
+  parse_version "$2"; rb=("${_rel[@]}"); kb=$_pre_kind; nb=$_pre_num
+  n=${#ra[@]}
+  if (( ${#rb[@]} > n )); then n=${#rb[@]}; fi
+  for (( i = 0; i < n; i++ )); do
+    x=$(( 10#${ra[i]:-0} ))
+    y=$(( 10#${rb[i]:-0} ))
+    if (( x < y )); then cmp=-1; return 0; fi
+    if (( x > y )); then cmp=1; return 0; fi
+  done
+  if (( ka < kb )); then cmp=-1
+  elif (( ka > kb )); then cmp=1
+  elif (( 10#$na < 10#$nb )); then cmp=-1
+  elif (( 10#$na > 10#$nb )); then cmp=1
+  else cmp=0
+  fi
+}
+
+# Succeeds if the release segments of $1 start with those of $2
+release_starts_with() {
+  local -a prefix
+  local i
+  parse_version "$2"; prefix=("${_rel[@]}")
+  parse_version "$1"
+  for (( i = 0; i < ${#prefix[@]}; i++ )); do
+    (( 10#${_rel[i]:-0} == 10#${prefix[i]} )) || return 1
+  done
+}
+
+unsupported() {
+  echo "pyenv: unsupported \`requires-python' specifier \`$1' in \`$pyproject'" >&2
+  exit 1
+}
+
+ops=()
+versions=()
+allow_pre=
+# Drop all whitespace first: `read' stops at the first newline, and a TOML
+# string can hold a newline (an escaped \n or a multi-line string)
+IFS=, read -r -a clauses <<<"${spec//[[:space:]]/}"
+for clause in ${clauses[@]+"${clauses[@]}"}; do
+  if [[ -z $clause ]]; then continue; fi
+  if [[ $clause == ===* || ! $clause =~ $re_op ]]; then unsupported "$clause"; fi
+  op="${BASH_REMATCH[1]}"
+  version="${BASH_REMATCH[2]}"
+  if [[ $version =~ $re_wildcard ]]; then
+    if [[ $op != "==" && $op != "!=" ]]; then unsupported "$clause"; fi
+  elif [[ $version =~ $re_version ]]; then
+    if [[ $op == "~=" && $version != *.* ]]; then unsupported "$clause"; fi
+    # Excluding a prerelease with != doesn't make prereleases eligible
+    if [[ $op != "!=" && $version =~ $re_pre ]]; then allow_pre=1; fi
+  else
+    unsupported "$clause"
+  fi
+  ops+=("$op")
+  versions+=("$version")
+done
+
+# Succeeds if $1 satisfies every clause
+satisfies() {
+  local candidate="$1" i op version release
+  for (( i = 0; i < ${#ops[@]}; i++ )); do
+    op="${ops[i]}"
+    version="${versions[i]}"
+    case "$op" in
+    "==" | "!=" )
+      if [[ $version == *.\* ]]; then
+        if release_starts_with "$candidate" "${version%.\*}"; then cmp=0; else cmp=1; fi
+      else
+        compare_versions "$candidate" "$version"
+      fi
+      if [[ $op == "==" ]]; then
+        (( cmp == 0 )) || return 1
+      else
+        (( cmp != 0 )) || return 1
+      fi
+      ;;
+    "<" )
+      compare_versions "$candidate" "$version"
+      (( cmp < 0 )) || return 1
+      # `<V' excludes prereleases of V itself unless V is a prerelease
+      if [[ ! $version =~ $re_pre && $candidate =~ $re_pre ]]; then
+        compare_versions "${candidate%%[abr]*}" "$version"
+        (( cmp != 0 )) || return 1
+      fi
+      ;;
+    "<=" )
+      compare_versions "$candidate" "$version"
+      (( cmp <= 0 )) || return 1
+      ;;
+    ">" )
+      compare_versions "$candidate" "$version"
+      (( cmp > 0 )) || return 1
+      ;;
+    ">=" )
+      compare_versions "$candidate" "$version"
+      (( cmp >= 0 )) || return 1
+      ;;
+    "~=" )
+      compare_versions "$candidate" "$version"
+      (( cmp >= 0 )) || return 1
+      release="${version%%[abr]*}"
+      release_starts_with "$candidate" "${release%.*}" || return 1
+      ;;
+    esac
+  done
+  return 0
+}
+
+# CPython versions have two or three release segments
+if [[ -n $allow_pre ]]; then
+  re_candidate='^[0-9]+\.[0-9]+(\.[0-9]+)?((a|b|rc)[0-9]+)?$'
+else
+  re_candidate='^[0-9]+\.[0-9]+(\.[0-9]+)?$'
+fi
+
+set -f
+IFS=$'\n'
+if [[ -n $known ]]; then
+  candidates=( $(pyenv-install --list --bare) )
+else
+  candidates=( $(pyenv-versions --bare --skip-aliases --skip-envs) )
+fi
+IFS=$' \t\n'
+set +f
+
+keyed=()
+for candidate in ${candidates[@]+"${candidates[@]}"}; do
+  if [[ ! $candidate =~ $re_candidate ]]; then continue; fi
+  if ! satisfies "$candidate"; then continue; fi
+  parse_version "$candidate"
+  printf -v key '%018d.%018d.%018d.%d.%018d' \
+    "$(( 10#${_rel[0]} ))" "$(( 10#${_rel[1]} ))" "$(( 10#${_rel[2]:-0} ))" \
+    "$_pre_kind" "$(( 10#$_pre_num ))"
+  keyed+=("$key $candidate")
+done
+
+if [[ ${#keyed[@]} -eq 0 ]]; then
+  if [[ -n $known ]]; then kind=known; else kind=installed; fi
+  echo "pyenv: no $kind versions satisfy \`$spec' from \`$pyproject'" >&2
+  exit 1
+fi
+
+printf '%s\n' "${keyed[@]}" | sort | cut -d' ' -f2-
