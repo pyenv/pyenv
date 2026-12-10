@@ -7,6 +7,9 @@ saving it to plugins/python-build/share/python-build.
 
 RustPython doesn't publish release archives, so the scripts clone the tag
 and pin it to its commit SHA, which python-build verifies.
+
+A normal run prints the added versions, separated by commas. Exit status is
+0 for additions, 1 when everything is already present, and 2 on errors.
 """
 from pathlib import Path
 import argparse
@@ -33,17 +36,23 @@ install_git "rustpython-{version}" "{url}" "{version}:{sha}" rustpython ensurepi
 """.lstrip()
 
 
-args = None
 logger = logging.getLogger(__name__)
 
 
-def main() -> int:
-    session = requests.Session()
-    if token := os.environ.get("GITHUB_TOKEN"):
-        session.headers["Authorization"] = f"Bearer {token}"
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-d", "--dry-run", action="store_true", help="Print the definitions without writing them")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Increase verbosity")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
 
-    added = False
-    for version, sha in list_versions(session):
+    with requests.Session() as session:
+        if token := os.environ.get("GITHUB_TOKEN"):
+            session.headers["Authorization"] = f"Bearer {token}"
+        versions = list_versions(session)
+
+    added = []
+    for version, sha in versions:
         path = OUT_DIR / f"rustpython-{version}"
         if path.exists():
             logger.debug("%s already exists", path.name)
@@ -54,14 +63,17 @@ def main() -> int:
             print(f"---- DRY RUN SCRIPT FOR {path} ----")
             print(code, end="")
         else:
-            path.write_text(code, encoding="utf-8")
-        added = True
+            with path.open("x", encoding="utf-8", newline="\n") as output:
+                output.write(code)
+        added.append(version)
+    if added and not args.dry_run:
+        print(", ".join(added))
     return 0 if added else 1
 
 
 def list_versions(session: requests.Session) -> list[tuple[str, str]]:
-    """Gets the release versions and their commit SHAs from the repository tags, oldest first."""
-    versions = []
+    """Get release versions and their commit SHAs, oldest first."""
+    versions = {}
     url = TAGS_URL
     params = {"per_page": 100}
     while url:
@@ -69,27 +81,21 @@ def list_versions(session: requests.Session) -> list[tuple[str, str]]:
         response.raise_for_status()
         for tag in response.json():
             name = tag["name"]
-            if not re.fullmatch(r"\d+\.\d+\.\d+", name):
+            if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", name):
                 continue
-            if tuple(int(n) for n in name.split(".")) >= MIN_VERSION:
-                versions.append((name, tag["commit"]["sha"]))
+            if tuple(int(n) for n in name.split(".")) < MIN_VERSION:
+                continue
+            sha = tag["commit"]["sha"]
+            if not re.fullmatch(r"[0-9a-f]{40}", sha):
+                raise ValueError(f"Invalid Git commit for RustPython {name}")
+            if versions.setdefault(name, sha) != sha:
+                raise ValueError(f"Conflicting commits for RustPython {name}")
         url = response.links.get("next", {}).get("url")
         params = None
-    return sorted(versions, key=lambda v: tuple(int(n) for n in v[0].split(".")))
+    return sorted(versions.items(), key=lambda v: tuple(int(n) for n in v[0].split(".")))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "-d", "--dry-run", action="store_true",
-        help="Do not write scripts, just report them to stdout",
-    )
-    parser.add_argument(
-        "-v", "--verbose", action="store_true",
-        help="Increase verbosity",
-    )
-    args = parser.parse_args()
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
     try:
         sys.exit(main())
     except Exception:
