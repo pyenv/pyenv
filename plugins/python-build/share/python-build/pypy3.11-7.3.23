@@ -72,7 +72,9 @@ function pypy_pkg_data {
 }
 
 # determine command, package directory, url+hash
-declare -a pd="$(pypy_pkg_data "$(pypy_architecture 2>/dev/null || true)")"
+# Check the lookup before parsing its output so declare cannot hide a failure.
+pypy_package_data="$(pypy_pkg_data "$(pypy_architecture 2>/dev/null || true)")" || exit $?
+IFS=" " read -r -a pd <<< "$pypy_package_data"
 
 # install
 ${pd[0]} "${pd[1]}" "${pd[2]}" 'pypy' "verify_py${PYVER//./}" 'ensurepip'
