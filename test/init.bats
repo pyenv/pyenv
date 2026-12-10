@@ -400,11 +400,22 @@ echo "\$PATH"
 
 @test "preserves literal glob characters in PATH entries" {
   mkdir -p "$BATS_TEST_TMPDIR/tools[1]" "$BATS_TEST_TMPDIR/tools1" "$BATS_TEST_TMPDIR/tools with spaces"
-  local remaining_path="$BATS_TEST_TMPDIR/tools[1]:$BATS_TEST_TMPDIR/tools with spaces:$PATH"
+  local path_without_shims="${PATH//"${PYENV_ROOT}/shims:"/}"
+  local remaining_path="$BATS_TEST_TMPDIR/tools[1]:$BATS_TEST_TMPDIR/tools with spaces:$path_without_shims"
   export PATH="$PYENV_ROOT/shims:$remaining_path"
   run bash -ec 'eval "$(pyenv-init --path --no-rehash bash)"; printf "%s\n" "$PATH"'
   assert_success
   assert_output "$PYENV_ROOT/shims:$remaining_path"
+}
+
+@test "preserves a trailing newline in the last PATH entry" {
+  local path_without_shims="${PATH//"${PYENV_ROOT}/shims:"/}"
+  local final_path="$BATS_TEST_TMPDIR/"$'tools\n'
+  mkdir -p "$final_path"
+  export PATH="$path_without_shims:$final_path"
+  export EXPECTED_PATH="$PYENV_ROOT/shims:$PATH"
+  run bash -ec 'eval "$(pyenv-init --path --no-rehash bash)"; [[ $PATH == "$EXPECTED_PATH" ]]'
+  assert_success
 }
 
 @test "removes existing shims from PATH (fish)" {

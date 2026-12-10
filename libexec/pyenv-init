@@ -531,7 +531,8 @@ function print_path() {
         echo 'for i in ${!paths[@]}; do '
         echo 'if [[ ${paths[i]} == "'\'\'"${PYENV_ROOT}/shims"\'\''" ]]; then unset '\'\\\'\''paths[i]'\'\\\'\''; '
         echo 'fi; done; '
-        echo 'echo "${paths[*]}"'\'')"'
+        echo 'printf "%s." "${paths[*]}"'\'')"'
+        echo 'PATH="${PATH%.}"'
         print_path_prepend_shims
         ;;
     esac
