@@ -214,8 +214,8 @@ or, if you prefer 3.3.3 over 2.7.6,
 
 Install a Python version (using [`python-build`](https://github.com/pyenv/pyenv/tree/master/plugins/python-build)).
 
-    Usage: pyenv install [-f] [-kvp] [--pre[release]] <version>[:<alias>] ...
-           pyenv install [-f] [-kvp] <definition-file>[:<alias>] ...
+    Usage: pyenv install [-f] [-kvp] [--pre[release]] [--strict] <version>[:<alias>] ...
+           pyenv install [-f] [-kvp] [--strict] <definition-file>[:<alias>] ...
            pyenv install -l|--list
 
       -l/--list             List all available versions
@@ -230,6 +230,7 @@ Install a Python version (using [`python-build`](https://github.com/pyenv/pyenv/
       -v/--verbose     Verbose mode: print compilation status to stdout
       -p/--patch       Apply a patch from stdin before building
       -g/--debug       Build a debug version
+      --strict         Fail if Python extension modules fail to build or import
 
 To list the all available versions of Python, including Anaconda, Jython, pypy, and stackless, use:
 

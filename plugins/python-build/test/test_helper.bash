@@ -3,6 +3,8 @@ source "${BATS_TEST_DIRNAME}/../../../test/test_helper.bash"
 setup() {
   export PYTHON_BUILD_CURL_OPTS=
   export PYTHON_BUILD_HTTP_CLIENT="curl"
+  unset PYTHON_BUILD_STRICT_EXTENSIONS
+  unset PYTHONSTRICTEXTENSIONBUILD
 
   export PYENV_TEST_DIR="${BATS_TEST_TMPDIR}/pyenv"
   export FIXTURE_ROOT="${BATS_TEST_DIRNAME}/fixtures"

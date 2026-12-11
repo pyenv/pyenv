@@ -196,6 +196,14 @@ You can set certain environment variables to control the build process.
   in `share/python-build/` are looked up.
 * `PYTHON_BUILD_DEFINITIONS` can be a list of colon-separated paths that get
   additionally searched when looking up build definitions.
+* `PYTHON_BUILD_STRICT_EXTENSIONS`, if set to `1`/`true`/`yes`/`all` (or when
+  `--strict` is passed to `python-build` / `pyenv install`), fails CPython
+  builds when `make` reports extension modules that failed to build or could
+  not be imported (missing optional dependencies remain warnings). It may also
+  be set to a comma- or whitespace-separated list of module names (e.g.
+  `ctypes,sqlite3`) to fail builds whose definition runs post-install
+  verification (`verify_py*`) if any listed extension is missing; `--strict`
+  takes precedence over the environment variable.
 * `CC` sets the path to the C compiler.
 * `CONFIGURE_OPTS` lets you pass additional options to `./configure`.
 * `MAKE` lets you override the command to use for `make`. Useful for specifying

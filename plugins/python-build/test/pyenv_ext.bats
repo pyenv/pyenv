@@ -580,3 +580,295 @@ OUT
     assert_success
   done
 }
+
+stub_verify_python() {
+  local ver="$1"
+  shift
+  local missing=" $* "
+  mkdir -p "${INSTALL_ROOT}/bin"
+  executable "${INSTALL_ROOT}/bin/python${ver}" <<OUT
+#!$BASH
+if [ "\$1" = "-c" ] && [ "\$#" -ge 3 ]; then
+  case "$missing" in
+    *" \$3 "* )
+      echo "ModuleNotFoundError: No module named '\$3'" >&2
+      exit 1
+      ;;
+  esac
+fi
+exit 0
+OUT
+}
+
+run_inline_definition_args() {
+  local -a args=()
+  while [ "${1#-}" != "$1" ]; do
+    args[${#args[@]}]="$1"
+    shift 1
+  done
+  local definition="${BATS_TEST_TMPDIR}/build-definition"
+  cat > "$definition"
+  run python-build ${args[@]+"${args[@]}"} "$definition" "${1:-$INSTALL_ROOT}"
+}
+
+@test "default mode warns but succeeds when optional extensions are missing" {
+  stub_verify_python 3.10 ctypes sqlite3
+
+  DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_success
+  assert_output_contains "WARNING: The Python ctypes extension was not compiled. Missing the libffi lib?"
+  assert_output_contains "WARNING: The Python sqlite3 extension was not compiled. Missing the SQLite3 lib?"
+}
+
+@test "--strict keeps missing optional dependencies as warnings during verify_py*" {
+  stub_verify_python 3.10 ctypes sqlite3 readline tkinter
+
+  DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args --strict <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_success
+  assert_output_contains "WARNING: The Python ctypes extension was not compiled. Missing the libffi lib?"
+  assert_output_contains "WARNING: The Python sqlite3 extension was not compiled. Missing the SQLite3 lib?"
+  assert_output_contains "WARNING: The Python readline extension was not compiled. Missing the GNU readline lib?"
+
+  DISPLAY=":0" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args --strict <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_success
+  assert_output_contains "WARNING: The Python tkinter extension was not compiled and GUI subsystem has been detected. Missing the Tk toolkit?"
+}
+
+@test "PYTHON_BUILD_STRICT_EXTENSIONS supports boolean values and --strict precedence" {
+  for val in 0 FALSE no; do
+    PYTHON_BUILD_STRICT_EXTENSIONS="$val" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+echo "mode=${STRICT_EXTENSION_MODE}"
+DEF
+    assert_success "mode="
+  done
+
+  for val in 1 True ALL; do
+    PYTHON_BUILD_STRICT_EXTENSIONS="$val" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+echo "mode=${STRICT_EXTENSION_MODE}"
+DEF
+    assert_success "mode=all"
+  done
+
+  cached_tarball "Python-3.10.0"
+  export PYTHON_BUILD_SKIP_HOMEBREW=1
+  export PYTHON_BUILD_SKIP_MACPORTS=1
+  stub uname '-s : echo Linux' '-s : echo Linux' '-s : echo Linux'
+  stub lsb_release '-sir : echo Linux' '-sir : echo Linux'
+  stub "$MAKE" \
+    " : printf 'Failed to build these modules:\n_ctypes\n\n'" \
+    "install : true" \
+    " : printf 'Failed to build these modules:\n_ctypes\n\n'" \
+    " : printf 'Failed to build these modules:\n_ctypes\n\n'"
+
+  PYTHON_BUILD_STRICT_EXTENSIONS="false" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+install_package "Python-3.10.0" "http://python.org/ftp/python/3.10.0/Python-3.10.0.tar.gz" standard
+DEF
+  assert_success
+
+  PYTHON_BUILD_STRICT_EXTENSIONS="True" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+install_package "Python-3.10.0" "http://python.org/ftp/python/3.10.0/Python-3.10.0.tar.gz" standard
+DEF
+  assert_failure
+  assert_output_contains "ERROR: Failed to build or import Python extension modules: _ctypes"
+
+  PYTHON_BUILD_STRICT_EXTENSIONS="false" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args --strict <<'DEF'
+install_package "Python-3.10.0" "http://python.org/ftp/python/3.10.0/Python-3.10.0.tar.gz" standard
+DEF
+  assert_failure
+  assert_output_contains "ERROR: Failed to build or import Python extension modules: _ctypes"
+
+  unstub uname
+  unstub lsb_release
+  unstub make
+}
+
+@test "PYTHON_BUILD_STRICT_EXTENSIONS enforces selected modules, _mod aliases, and extra modules" {
+  stub_verify_python 3.10 bz2
+  PYTHON_BUILD_STRICT_EXTENSIONS="ctypes, sqlite3" DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+verify_strict_python_modules
+DEF
+  assert_success
+  assert_output_contains "WARNING: The Python bz2 extension was not compiled. Missing the bzip2 lib?"
+
+  stub_verify_python 3.10 ctypes
+  touch "${INSTALL_ROOT}/keep-me"
+  PYTHON_BUILD_STRICT_EXTENSIONS="_ctypes" DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+verify_strict_python_modules
+DEF
+  assert_failure
+  assert_output_contains "ERROR: The Python ctypes extension was not compiled. Missing the libffi lib?"
+  assert_output_contains "https://github.com/pyenv/pyenv/wiki/Common-build-problems"
+  assert_output_contains "BUILD FAILED"
+  assert [ -f "${INSTALL_ROOT}/keep-me" ]
+
+  stub_verify_python 3.10 tkinter
+  PYTHON_BUILD_STRICT_EXTENSIONS="ctypes,tkinter" DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+verify_strict_python_modules
+DEF
+  assert_failure
+  assert_output_contains "ERROR: The Python tkinter extension was not compiled. Missing the tkinter?"
+
+  PYTHON_BUILD_STRICT_EXTENSIONS="tkinter" DISPLAY=":0" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+verify_strict_python_modules
+DEF
+  assert_failure
+  assert_output_contains "ERROR: The Python tkinter extension was not compiled and GUI subsystem has been detected. Missing the Tk toolkit?"
+
+  stub_verify_python 3.10 _decimal
+  PYTHON_BUILD_STRICT_EXTENSIONS="_decimal" DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+verify_strict_python_modules
+DEF
+  assert_failure
+  assert_output_contains "ERROR: The Python _decimal extension was not compiled. Missing the _decimal?"
+}
+
+@test "build_package verify_py* closes _mod aliases without false positives or duplicate checks" {
+  local import_log="${BATS_TEST_TMPDIR}/imports.log"
+  mkdir -p "${INSTALL_ROOT}/bin"
+  executable "${INSTALL_ROOT}/bin/python3.10" <<OUT
+#!$BASH
+if [ "\$1" = "-c" ] && [ "\$#" -ge 3 ]; then
+  echo "\$3" >> "$import_log"
+  case "\$3" in
+    _readline | _zlib | _decimal )
+      echo "ModuleNotFoundError: No module named '\$3'" >&2
+      exit 1
+      ;;
+  esac
+fi
+exit 0
+OUT
+
+  PYTHON_BUILD_STRICT_EXTENSIONS="_readline,_zlib,_ctypes" DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package "Python-3.10.0" verify_py310
+DEF
+  assert_success
+  refute grep -qx '_readline' "$import_log"
+  refute grep -qx '_zlib' "$import_log"
+  refute grep -qx '_ctypes' "$import_log"
+  assert_equal "$(grep -cx 'ctypes' "$import_log")" "1"
+
+  PYTHON_BUILD_STRICT_EXTENSIONS="_decimal" DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package "Python-3.10.0" verify_py310
+DEF
+  assert_failure
+  assert_output_contains "ERROR: The Python _decimal extension was not compiled. Missing the _decimal?"
+}
+
+@test "PYTHON_BUILD_STRICT_EXTENSIONS rejects invalid or injected module names fail-fast" {
+  local pwned="${BATS_TEST_TMPDIR}/pwned"
+  for bad in "ctypes;touch_${pwned}" '*' '123bad' '.ctypes' 'a..b' '$(touch pwned)' 'foo-bar'; do
+    PYTHON_BUILD_STRICT_EXTENSIONS="$bad" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args <<'DEF'
+echo "should not execute"
+DEF
+    assert_failure
+    assert_output_contains "invalid module name in PYTHON_BUILD_STRICT_EXTENSIONS"
+    refute [ -e "$pwned" ]
+  done
+}
+
+@test "--strict fails when CPython make logs failed or unimportable extensions" {
+  cached_tarball "Python-3.10.0"
+  touch "${INSTALL_ROOT}/keep-me"
+  export PYTHON_BUILD_SKIP_HOMEBREW=1
+  export PYTHON_BUILD_SKIP_MACPORTS=1
+  stub uname '-s : echo Linux'
+  stub lsb_release '-sir : echo Linux'
+  stub "$MAKE" " : printf 'Failed to build these modules:\n_ctypes\n\n'"
+
+  TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args --strict <<'DEF'
+install_package "Python-3.10.0" "http://python.org/ftp/python/3.10.0/Python-3.10.0.tar.gz" standard
+DEF
+  assert_failure
+  assert_output_contains "ERROR: Failed to build or import Python extension modules: _ctypes"
+  assert_output_contains "BUILD FAILED"
+  assert [ -f "${INSTALL_ROOT}/keep-me" ]
+
+  unstub uname
+  unstub lsb_release
+  unstub make
+}
+
+@test "--strict fails when CPython make logs extensions removed on failed import" {
+  cached_tarball "Python-3.10.0"
+  export PYTHON_BUILD_SKIP_HOMEBREW=1
+  export PYTHON_BUILD_SKIP_MACPORTS=1
+  stub uname '-s : echo Linux'
+  stub lsb_release '-sir : echo Linux'
+  stub "$MAKE" " : printf 'Following modules built successfully but were removed because they could not be imported:\n_ctypes   _sqlite3\n\n'"
+
+  TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args --strict <<'DEF'
+install_package "Python-3.10.0" "http://python.org/ftp/python/3.10.0/Python-3.10.0.tar.gz" standard
+DEF
+  assert_failure
+  assert_output_contains "ERROR: Failed to build or import Python extension modules: _ctypes _sqlite3"
+
+  unstub uname
+  unstub lsb_release
+  unstub make
+}
+
+@test "--strict ignores missing-optional-bits messages and prior dependency build logs" {
+  cached_tarball "yaml-0.1.6"
+  cached_tarball "Python-3.10.0"
+  export PYTHON_BUILD_SKIP_HOMEBREW=1
+  export PYTHON_BUILD_SKIP_MACPORTS=1
+  stub uname '-s : echo Linux'
+  stub "$MAKE" \
+    " : printf 'Failed to build these modules:\n_ctypes\n\n'" \
+    "install : true" \
+    " : printf 'The necessary bits to build these optional modules were not found:\n_tkinter\n\n'" \
+    "install : true"
+
+  TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition_args --strict <<'DEF'
+install_package "yaml-0.1.6" "http://pyyaml.org/download/libyaml/yaml-0.1.6.tar.gz" standard
+install_package "Python-3.10.0" "http://python.org/ftp/python/3.10.0/Python-3.10.0.tar.gz" standard
+DEF
+  assert_success
+
+  unstub uname
+  unstub make
+}
+
+@test "non-CPython PyPy default verification succeeds when optional extensions are missing" {
+  mkdir -p "${BATS_TEST_TMPDIR}/pypy-opt/bin"
+  cd "${BATS_TEST_TMPDIR}/pypy-opt"
+  executable bin/pypy3.11 <<'OUT'
+#!/usr/bin/env bash
+if [ "$1" = "-c" ] && [ "$#" -ge 3 ]; then
+  case "$3" in
+    bz2 | ctypes | tkinter ) exit 1 ;;
+  esac
+  exit 0
+fi
+echo 3.11
+OUT
+
+  DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'OUT'
+build_package_pypy
+build_package_verify_py311
+OUT
+  assert_success
+  assert_output_contains "WARNING: The Python ctypes extension was not compiled. Missing the libffi lib?"
+}
