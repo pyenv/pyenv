@@ -201,8 +201,9 @@ You can set certain environment variables to control the build process.
   builds when `make` reports extension modules that failed to build or could
   not be imported (missing optional dependencies remain warnings). It may also
   be set to a comma- or whitespace-separated list of module names (e.g.
-  `ctypes,sqlite3`) to fail the build if any listed extension is missing after
-  installation; `--strict` takes precedence over the environment variable.
+  `ctypes,sqlite3`) to fail builds whose definition runs post-install
+  verification (`verify_py*`) if any listed extension is missing; `--strict`
+  takes precedence over the environment variable.
 * `CC` sets the path to the C compiler.
 * `CONFIGURE_OPTS` lets you pass additional options to `./configure`.
 * `MAKE` lets you override the command to use for `make`. Useful for specifying
