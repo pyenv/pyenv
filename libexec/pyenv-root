@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
 # Summary: Display the root directory where versions and shims are kept
 set -euo pipefail
-echo "${PYENV_ROOT:-}"
+
+source "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}../lib/pyenv.bash"
+_pyenv_main root "$@"
