@@ -24,30 +24,5 @@ set -euo pipefail
 [ -n "${PYENV_DEBUG:-}" ] && set -x
 
 # Provide pyenv completions
-if [ "${1:-}" = "--complete" ]; then
-  echo system
-  exec pyenv-versions --bare
-fi
-
-versions=("$@")
-PYENV_VERSION_FILE="${PYENV_ROOT}/version"
-
-if ((${#versions[@]})); then
-  pyenv-version-file-write "$PYENV_VERSION_FILE" "${versions[@]}"
-else
-  OLDIFS="$IFS"
-  # VAR=() of unquoted value does glob expansion (against the current dir's contents) after IFS-splitting
-  # which is undesired
-  set -f
-  IFS=: versions=($(
-    pyenv-version-file-read "$PYENV_VERSION_FILE" ||
-    pyenv-version-file-read "${PYENV_ROOT}/global" ||
-    pyenv-version-file-read "${PYENV_ROOT}/default" ||
-    echo system
-  ))
-  set +f
-  IFS="$OLDIFS"
-  for version in "${versions[@]}"; do
-    echo "$version"
-  done
-fi
+source "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}../lib/pyenv.bash"
+_pyenv_main global "$@"

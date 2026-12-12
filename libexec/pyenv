@@ -47,7 +47,12 @@ else
         cd "$cd_path"
       fi
       name="${path##*/}"
-      path="$(resolve_link "$name" || true)"
+      # Only a symlink needs resolving; this saves running readlink
+      if [ -L "$name" ]; then
+        path="$(resolve_link "$name" || true)"
+      else
+        path=
+      fi
     done
 
     echo "$PWD"
@@ -73,20 +78,22 @@ export PYENV_ROOT
 
 
 if [ -z "${PYENV_DIR:-}" ]; then
+  # Already absolute and normalized
   PYENV_DIR="$PWD"
-fi
+else
+  if [ ! -d "$PYENV_DIR" ]; then
+    abort "cannot change working directory to \`$PYENV_DIR'"
+  fi
 
-if [ ! -d "$PYENV_DIR" ]; then
-  abort "cannot change working directory to \`$PYENV_DIR'"
+  PYENV_DIR=$(cd "$PYENV_DIR" && echo "$PWD")
 fi
-
-PYENV_DIR=$(cd "$PYENV_DIR" && echo "$PWD")
 export PYENV_DIR
 
 
 shopt -s nullglob
 
-_PYENV_INSTALL_PREFIX="$(abs_dirname "$0")"
+# Not $0: shims source this file (see lib/pyenv-rehash.bash)
+_PYENV_INSTALL_PREFIX="$(abs_dirname "${BASH_SOURCE[0]}")"
 _PYENV_INSTALL_PREFIX="${_PYENV_INSTALL_PREFIX%/*}"
 
 export _PYENV_INSTALL_PREFIX
@@ -118,20 +125,28 @@ export PYENV_HOOK_PATH
 shopt -u nullglob
 
 
+# Built-in subcommands run in this process (see lib/pyenv.bash)
+source "${_PYENV_INSTALL_PREFIX}/lib/pyenv.bash"
+
 command="${1:-}"
 case "$command" in
 "" )
-  { pyenv---version
-    pyenv-help
+  { _pyenv_run --version
+    _pyenv_run help
   } | abort
   ;;
 -v | --version )
-  exec pyenv---version
+  _pyenv_exec --version
   ;;
 -h | --help )
-  exec pyenv-help
+  _pyenv_exec help
   ;;
 * )
+  if [[ $command != *[!A-Za-z0-9_-]* ]] && [ "${2:-}" != --help ] && _pyenv_is_own_cmd "$command"; then
+    unset command plugin_bin plugin_hook
+    _pyenv_exec "$@"
+  fi
+
   command_path="$(command -v "pyenv-$command" || true)"
   if [ -z "$command_path" ]; then
     if [ "$command" == "shell" ]; then
@@ -146,7 +161,7 @@ case "$command" in
     if [[ "$command" == "sh-"* ]]; then
       echo "pyenv help \"$command\""
     else
-      exec pyenv-help "$command"
+      _pyenv_exec help "$command"
     fi
   else
     exec "$command_path" "$@"
