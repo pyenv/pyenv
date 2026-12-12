@@ -12,13 +12,5 @@
 set -euo pipefail
 [ -n "${PYENV_DEBUG:-}" ] && set -x
 
-version="2.9.0"
-git_revision=
-
-# not using grep -q to avoid SIGPIPE which would fail the condition
-if cd "${BASH_SOURCE%/*}" 2>/dev/null && git remote -v 2>/dev/null | grep pyenv >/dev/null; then
-  git_revision="$(git describe --tags HEAD 2>/dev/null || true)"
-  git_revision="${git_revision#v}"
-fi
-
-echo "pyenv ${git_revision:-$version}"
+source "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}../lib/pyenv.bash"
+_pyenv_main --version "$@"

@@ -204,3 +204,126 @@ PYTHONHOME=*/test
 DYLD_LIBRARY_PATH=*/test/lib:/foo/bar
 !
 }
+
+@test "pyenv exec runs nested subcommands in-process with hooks and prefix resolution" {
+  create_alt_executable_in_version "3.12.4" "python3" 'echo "ran:$PYENV_VERSION:$*"'
+  mkdir -p "$PYENV_ROOT"
+  echo "3.12" > "${PYENV_ROOT}/version"
+
+  create_hook version-name record.bash <<!
+echo "version-name:\$PYENV_VERSION" >> "${PYENV_TEST_DIR}/hook.log"
+!
+  create_hook which record.bash <<!
+echo "which:\$version:\$PYENV_COMMAND" >> "${PYENV_TEST_DIR}/hook.log"
+!
+  create_hook exec record.bash <<!
+echo "exec:\$PYENV_VERSION:\$PYENV_COMMAND" >> "${PYENV_TEST_DIR}/hook.log"
+!
+
+  PYENV_HOOK_PATH= run pyenv exec python3 -c pass
+  assert_success "ran:3.12.4:-c pass"
+
+  run cat "${PYENV_TEST_DIR}/hook.log"
+  assert_success <<OUT
+version-name:3.12
+which:3.12.4:python3
+exec:3.12.4:python3
+OUT
+}
+
+@test "pyenv exec isolates exit inside a which hook" {
+  create_alt_executable_in_version "3.12.4" "python3" 'echo "v3124:$*"'
+  create_alt_executable_in_version "3.12.5" "python3" 'echo "v3125:$*"'
+  create_hook which early-exit.bash <<!
+echo ran > "${PYENV_TEST_DIR}/which-hook-ran"
+echo "${PYENV_ROOT}/versions/3.12.5/bin/python3"
+exit 0
+!
+
+  PYENV_HOOK_PATH= PYENV_VERSION=3.12.4 run pyenv exec python3 hello
+  assert_success "v3125:hello"
+  run cat "${PYENV_TEST_DIR}/which-hook-ran"
+  assert_success "ran"
+}
+
+@test "pyenv exec honors PYENV_VERSION overridden by a version-name hook" {
+  create_alt_executable_in_version "2.7.11" "python3" 'echo "v27:$PYENV_VERSION"'
+  create_alt_executable_in_version "3.12.4" "python3" 'echo "v312:$PYENV_VERSION"'
+  create_hook version-name override.bash <<<'PYENV_VERSION=3.12.4'
+
+  PYENV_HOOK_PATH= PYENV_VERSION=2.7.11 run pyenv exec python3
+  assert_success "v312:3.12.4"
+}
+
+@test "pyenv-exec respects PATH overrides for subcommands" {
+  create_alt_executable_in_version "3.4" "python" 'echo "v34:$PYENV_VERSION"'
+  create_stub pyenv-version-name 'echo "3.4"'
+
+  PYENV_VERSION= run pyenv-exec python
+  assert_success "v34:3.4"
+}
+
+# A copy of pyenv whose scripts log their name to $PYENV_TEST_TRACE when launched
+create_traced_copy() {
+  local copy="${PYENV_TEST_DIR}/pyenv-copy" script
+  mkdir -p "$copy"
+  cp -R "${_PYENV_INSTALL_PREFIX}/libexec" "${_PYENV_INSTALL_PREFIX}/lib" "$copy"
+  for script in "$copy/libexec"/pyenv*; do
+    [ -f "$script" ] && [ -x "$script" ] || continue
+    [[ "$script" == *.dylib ]] && continue
+    awk 'NR==1 {print; print "[ -n \"${PYENV_TEST_TRACE:-}\" ] && [ \"${BASH_SOURCE[0]}\" = \"$0\" ] && echo \"${0##*/}\" >> \"$PYENV_TEST_TRACE\""; next} {print}' \
+      "$script" > "$script.tmp"
+    mv "$script.tmp" "$script"
+    chmod +x "$script"
+  done
+}
+
+@test "pyenv exec does not launch nested pyenv subcommand scripts" {
+  local copy="${PYENV_TEST_DIR}/pyenv-copy"
+  local trace_log="${PYENV_TEST_DIR}/trace.log"
+  create_traced_copy
+
+  create_alt_executable_in_version "3.12.4" "python3" 'echo "ok:$*"'
+  mkdir -p "$PYENV_ROOT"
+  echo "3.12" > "${PYENV_ROOT}/version"
+
+  PYENV_TEST_TRACE="$trace_log" run "$copy/libexec/pyenv" exec python3 -c pass
+  assert_success "ok:-c pass"
+
+  run cat "$trace_log"
+  assert_success "pyenv"
+}
+
+@test "a shim launches no pyenv script" {
+  local copy="${PYENV_TEST_DIR}/pyenv-copy"
+  local trace_log="${PYENV_TEST_DIR}/trace.log"
+  create_traced_copy
+
+  create_alt_executable_in_version "3.12.4" "python3" 'echo "ok:$*"'
+  mkdir -p "$PYENV_ROOT"
+  echo "3.12" > "${PYENV_ROOT}/version"
+  PATH="$copy/libexec:$PATH" run pyenv rehash
+  assert_success
+  run grep -Fx "  source \"$copy/libexec/pyenv\" exec \"\$program\" \"\$@\"" "${PYENV_ROOT}/shims/python3"
+  assert_success
+
+  PYENV_TEST_TRACE="$trace_log" run "${PYENV_ROOT}/shims/python3" -c pass
+  assert_success "ok:-c pass"
+  assert [ ! -e "$trace_log" ]
+}
+
+@test "a shim launches a pyenv without lib/" {
+  local copy="${PYENV_TEST_DIR}/pyenv-copy"
+  mkdir -p "$copy"
+  cp -R "${_PYENV_INSTALL_PREFIX}/libexec" "${_PYENV_INSTALL_PREFIX}/lib" "$copy"
+
+  create_alt_executable_in_version "3.12.4" "python3" 'echo "ok:$*"'
+  PATH="$copy/libexec:$PATH" run pyenv rehash
+  assert_success
+  # As after going back to a version of pyenv without lib/
+  rm -r "$copy/lib"
+  printf '#!/usr/bin/env bash\necho "launched:$*"\n' > "$copy/libexec/pyenv"
+
+  run "${PYENV_ROOT}/shims/python3" -c pass
+  assert_success "launched:exec python3 -c pass"
+}
