@@ -214,6 +214,37 @@ SH
   assert cmp "${PYENV_ROOT}/shims/aaa" "${PYENV_ROOT}/shims/python"
 }
 
+@test "later hooks see installed shims without excluded Conda commands" {
+  create_alt_executable_in_version "miniconda" "conda"
+  create_alt_executable_in_version "miniconda" "openssl"
+  create_alt_executable_in_version "miniconda" "python"
+  create_hook rehash check.bash <<'SH'
+if [ -x "$SHIM_PATH/openssl" ]; then echo openssl; fi
+if [ -x "$SHIM_PATH/python" ]; then echo python; fi
+SH
+  export PYENV_HOOK_PATH="${_PYENV_INSTALL_PREFIX}/pyenv.d:$PYENV_HOOK_PATH"
+
+  run pyenv-rehash
+  assert_success "python"
+  assert [ -x "${PYENV_ROOT}/shims/conda" ]
+  assert [ ! -e "${PYENV_ROOT}/shims/openssl" ]
+}
+
+@test "hooks before the Conda filter still see the initial shims" {
+  create_alt_executable_in_version "miniconda" "conda"
+  create_alt_executable_in_version "miniconda" "openssl"
+  create_hook rehash early.bash <<'SH'
+if [ -x "$SHIM_PATH/openssl" ]; then echo openssl; fi
+register_shim curl
+SH
+  export PYENV_HOOK_PATH="$PYENV_HOOK_PATH:${_PYENV_INSTALL_PREFIX}/pyenv.d"
+
+  run pyenv-rehash
+  assert_success "openssl"
+  assert [ ! -e "${PYENV_ROOT}/shims/openssl" ]
+  assert [ ! -e "${PYENV_ROOT}/shims/curl" ]
+}
+
 @test "preserves sourceable shims from the built-in rehash hook" {
   export PYENV_HOOK_PATH="${_PYENV_INSTALL_PREFIX}/pyenv.d"
   export PYENV_VERSION=3.4
