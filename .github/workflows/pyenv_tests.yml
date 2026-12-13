@@ -26,7 +26,7 @@ jobs:
       - name: Install prerequisites
         run: |
           if test "$RUNNER_OS" == "macOS"; then
-            brew install coreutils fish parallel
+            HOMEBREW_NO_INSTALL_UPGRADE=1 brew install coreutils fish parallel
           fi
       - name: Run tests
         run: |
