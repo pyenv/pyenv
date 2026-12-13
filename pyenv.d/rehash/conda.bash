@@ -55,7 +55,8 @@ if conda_exists; then
       # does not affect "${!var[@]}"
       for shim in "${!registered_shims[@]}"; do
         if conda_shim "${shim}" 1>&2; then
-          unset registered_shims[$shim]
+          # Keep '[' (a coreutils command) out of the subscript syntax.
+          unset 'registered_shims[$shim]'
         fi
       done
     else

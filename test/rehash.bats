@@ -236,6 +236,7 @@ SH
   create_hook rehash early.bash <<'SH'
 if [ -x "$SHIM_PATH/openssl" ]; then echo openssl; fi
 register_shim curl
+register_shim '['
 SH
   export PYENV_HOOK_PATH="$PYENV_HOOK_PATH:${_PYENV_INSTALL_PREFIX}/pyenv.d"
 
@@ -243,6 +244,7 @@ SH
   assert_success "openssl"
   assert [ ! -e "${PYENV_ROOT}/shims/openssl" ]
   assert [ ! -e "${PYENV_ROOT}/shims/curl" ]
+  assert [ ! -e "${PYENV_ROOT}/shims/[" ]
 }
 
 @test "preserves sourceable shims from the built-in rehash hook" {
