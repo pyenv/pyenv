@@ -223,7 +223,7 @@ if [[ -n ${_PYENV_INSTALL_PREFIX:-} &&
 fi
 
 set -f
-make_shims $executables
+initial_shims=1 make_shims $executables
 set +f
 
 # Allow plugins to register shims.

@@ -216,16 +216,26 @@ SH
 
 @test "later hooks see installed shims without excluded Conda commands" {
   create_alt_executable_in_version "miniconda" "conda"
+  create_alt_executable_in_version "miniconda" "curl"
   create_alt_executable_in_version "miniconda" "openssl"
   create_alt_executable_in_version "miniconda" "python"
+  mkdir -p "${PYENV_ROOT}/shims"
+  printf 'overwritten\n' > "${PYENV_ROOT}/shims/curl"
+  chmod +x "${PYENV_ROOT}/shims/curl"
   create_hook rehash check.bash <<'SH'
+if [ -e "$SHIM_PATH/curl" ]; then echo curl; fi
 if [ -x "$SHIM_PATH/openssl" ]; then echo openssl; fi
 if [ -x "$SHIM_PATH/python" ]; then echo python; fi
+register_shim curl
+printf 'custom\n' > "$SHIM_PATH/curl"
+make_shims curl
 SH
   export PYENV_HOOK_PATH="${_PYENV_INSTALL_PREFIX}/pyenv.d:$PYENV_HOOK_PATH"
 
   run pyenv-rehash
   assert_success "python"
+  run cat "${PYENV_ROOT}/shims/curl"
+  assert_success "custom"
   assert [ -x "${PYENV_ROOT}/shims/conda" ]
   assert [ ! -e "${PYENV_ROOT}/shims/openssl" ]
 }
