@@ -24,10 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install prerequisites
+        if: runner.os == 'macOS' && runner.arch != 'X64'
         run: |
-          if test "$RUNNER_OS" == "macOS"; then
-            HOMEBREW_NO_INSTALL_UPGRADE=1 brew install coreutils fish parallel
-          fi
+          HOMEBREW_NO_INSTALL_UPGRADE=1 brew install coreutils fish parallel
       - name: Run tests
         run: |
           make test

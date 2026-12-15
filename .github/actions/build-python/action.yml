@@ -16,7 +16,7 @@ runs:
         echo "PYENV_ROOT=$PYENV_ROOT" >> $GITHUB_ENV
         echo "$PYENV_ROOT/shims:$PYENV_ROOT/bin" >> $GITHUB_PATH
     # The two OSes differ only in this step.
-    - if: runner.os == 'macOS'
+    - if: runner.os == 'macOS' && runner.arch != 'X64'
       shell: bash
       run: |
         #prerequisites

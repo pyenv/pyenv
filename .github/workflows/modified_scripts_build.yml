@@ -109,7 +109,8 @@ jobs:
           export PYENV_ROOT="$GITHUB_WORKSPACE"
           echo "PYENV_ROOT=$PYENV_ROOT" >> $GITHUB_ENV
           echo "$PYENV_ROOT/shims:$PYENV_ROOT/bin" >> $GITHUB_PATH
-      - run: |
+      - if: runner.os == 'macOS' && runner.arch != 'X64'
+        run: |
           #prerequisites
           HOMEBREW_NO_INSTALL_UPGRADE=1 brew install openssl readline sqlite3 xz tcl-tk@8 libb2 zstd gdbm
           if [[ "${{ matrix.python-version }}" =~ pypy.*-(src|dev) ]]; then
@@ -179,7 +180,8 @@ jobs:
           export PYENV_ROOT="$GITHUB_WORKSPACE"
           echo "PYENV_ROOT=$PYENV_ROOT" >> $GITHUB_ENV
           echo "$PYENV_ROOT/shims:$PYENV_ROOT/bin" >> $GITHUB_PATH
-      - run: |
+      - if: runner.os == 'macOS' && runner.arch != 'X64'
+        run: |
           #prerequisites
           HOMEBREW_NO_INSTALL_UPGRADE=1 brew install sqlite3 xz tcl-tk@8 libb2 zstd
           "$GITHUB_WORKSPACE/.github/workflows/scripts/brew-uninstall-cascade.sh" $(brew list | grep -E '^openssl(@|$)') readline
