@@ -26,6 +26,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install prerequisites
         if: runner.os == 'macOS'
+        # Homebrew stopped building new bottles for MacOS Intel since August 28, 2026
+        # So we're relying on preinstalled formulae for checks
+        # GNU Parallel is required for parallel testing and is arch-independent
         run: |
           if [[ ${{ runner.arch }} != 'X64' ]]; then
             HOMEBREW_NO_INSTALL_UPGRADE=1 brew install coreutils fish parallel
