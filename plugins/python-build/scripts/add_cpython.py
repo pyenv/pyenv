@@ -11,10 +11,8 @@ import dataclasses
 import hashlib
 import io
 import itertools
-import json
 import logging
 import operator
-import os
 import os.path
 import pathlib
 import pprint
@@ -57,13 +55,13 @@ source "${BASH_SOURCE[0]%t}"
 '''
 
 CPYTHON_INSTALL_PACKAGE_RE = re.compile(
-    r'\s*install_package\s+"(?P<package>Python-[^"\s]+)"\s+'
-    r'"(?P<url>[^"\s]+)"(?:\s+.*\s+verify_py(?P<verify_py_suffix>\d+)(?:\s+.*)?)?$'
+    r'\s*install_package\s+"(?P<package>Python-\S+)"\s+'
+    r'"(?P<url>\S+)"\s+.*\s+verify_py(?P<verify_py_suffix>\d+)\s+.*$'
 )
 
-# Official CPython Release Manager OIDC identities and issuers:
-# https://www.python.org/downloads/metadata/sigstore/
-SIGSTORE_RELEASE_MANAGERS: typing.Dict[typing.Tuple[int, int], typing.Tuple[str, str]] = {
+# Release managers' identities and OIDC issuers,
+# from https://www.python.org/downloads/metadata/sigstore/
+SIGSTORE_RELEASE_MANAGERS = {
     (3, 7): ("nad@python.org", "https://github.com/login/oauth"),
     (3, 8): ("lukasz@langa.pl", "https://github.com/login/oauth"),
     (3, 9): ("lukasz@langa.pl", "https://github.com/login/oauth"),
@@ -77,8 +75,8 @@ SIGSTORE_RELEASE_MANAGERS: typing.Dict[typing.Tuple[int, int], typing.Tuple[str,
     (3, 17): ("savannah@python.org", "https://github.com/login/oauth"),
 }
 
-# First release in each pre-3.12 series with Sigstore bundles; >= 3.12 always verified.
-SIGSTORE_MIN_VERSIONS: typing.Dict[typing.Tuple[int, int], packaging.version.Version] = {
+# The first releases signed with Sigstore. All 3.12+ releases are signed.
+SIGSTORE_MIN_VERSIONS = {
     (3, 7): packaging.version.Version("3.7.14"),
     (3, 8): packaging.version.Version("3.8.14"),
     (3, 9): packaging.version.Version("3.9.14"),
@@ -87,93 +85,34 @@ SIGSTORE_MIN_VERSIONS: typing.Dict[typing.Tuple[int, int], packaging.version.Ver
 }
 
 
-class SigstoreVerificationError(Exception):
-    pass
-
-
-def get_sigstore_release_manager(
-    version: packaging.version.Version,
-) -> typing.Optional[typing.Tuple[str, str]]:
+def verify_sigstore_artifact(version: packaging.version.Version, url: str, sha256: str) -> None:
+    """Check that the release manager signed the artifact with this SHA256"""
     series = (version.major, version.minor)
-    if series < (3, 7):
-        return None
-    min_ver = SIGSTORE_MIN_VERSIONS.get(series)
-    if min_ver is not None and version < min_ver:
-        return None
-    if series not in SIGSTORE_RELEASE_MANAGERS:
-        raise SigstoreVerificationError(
-            f"No Sigstore release manager configured for CPython {version.major}.{version.minor}"
-        )
-    return SIGSTORE_RELEASE_MANAGERS[series]
-
-
-def verify_sigstore_artifact(
-    version: packaging.version.Version,
-    tarball_url: str,
-    sha256: str,
-    session: typing.Optional[requests.Session] = None,
-) -> bool:
-    rm = get_sigstore_release_manager(version)
-    if rm is None:
-        logger.info("Skipping Sigstore verification for pre-Sigstore CPython %s", version)
-        return False
-    identity, oidc_issuer = rm
-    bundle_bytes = Requests.get(f"{tarball_url}.sigstore", session=session).content
+    if series < (3, 7) or version < SIGSTORE_MIN_VERSIONS.get(series, version):
+        logger.info(f"Skipping Sigstore verification for pre-Sigstore CPython {version}")
+        return
+    identity, oidc_issuer = SIGSTORE_RELEASE_MANAGERS[series]
+    logger.info(f"Verifying the Sigstore signature of {url}")
     with tempfile.TemporaryDirectory() as tmpdir:
-        bundle_path = pathlib.Path(tmpdir) / "artifact.sigstore"
-        bundle_path.write_bytes(bundle_bytes)
-        proc = subprocess.run(
-            [
-                sys.executable, "-m", "sigstore", "verify", "identity",
-                "--bundle", str(bundle_path),
-                "--cert-identity", identity,
-                "--cert-oidc-issuer", oidc_issuer,
-                f"sha256:{sha256}",
-            ],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=120,
-        )
-    if proc.returncode != 0:
-        details = (proc.stderr or proc.stdout or "").strip()
-        raise SigstoreVerificationError(
-            f"Sigstore verification failed for {tarball_url} "
-            f"(identity={identity}, issuer={oidc_issuer}): {details}"
-        )
-    logger.info("Verified Sigstore signature for %s (identity=%s)", tarball_url, identity)
-    return True
+        bundle_path = pathlib.Path(tmpdir, "bundle.sigstore")
+        bundle_path.write_bytes(Requests.get(url + ".sigstore").content)
+        subprocess.check_call((sys.executable, "-m", "sigstore", "verify", "identity",
+                               "--bundle", bundle_path,
+                               "--cert-identity", identity,
+                               "--cert-oidc-issuer", oidc_issuer,
+                               "sha256:" + sha256))
 
 
-def verify_definition(
-    version_name: str,
-    session: typing.Optional[requests.Session] = None,
-) -> None:
-    with (OUT_DIR / version_name).open("r", encoding="utf-8") as f:
+def verify_definition(version_name: str) -> None:
+    """Verify the CPython tarballs in an existing build script"""
+    with (OUT_DIR / version_name).open(encoding='utf-8') as f:
         matches = [m for line in f if (m := CPYTHON_INSTALL_PACKAGE_RE.match(line))]
     if not matches:
-        logger.info("Skipping %s (no CPython install_package entries)", version_name)
-        return
+        raise ValueError(f"{version_name} is not a CPython release script")
     version = packaging.version.Version(version_name)
     for m in matches:
-        url, _, sha256 = m.group("url").partition("#")
-        verify_sigstore_artifact(version, url, sha256, session=session)
-
-
-def verify_versions(
-    versions: typing.Sequence[str],
-    versions_json_env: typing.Optional[str] = None,
-) -> int:
-    all_versions = list(versions)
-    if versions_json_env:
-        all_versions.extend(v for v in json.loads(os.environ[versions_json_env]) if v)
-    failed = False
-    with requests.Session() as session:
-        for version_name in all_versions:
-            try:
-                verify_definition(version_name, session=session)
-            except (SigstoreVerificationError, requests.RequestException) as exc:
-                logger.error("Sigstore verification failed for %s: %s", version_name, exc)
-                failed = True
-    return 1 if failed else 0
+        url, sha256 = m.group('url').split('#')
+        verify_sigstore_artifact(version, url, sha256)
 
 
 def adapt_script(version: packaging.version.Version,
@@ -185,7 +124,7 @@ def adapt_script(version: packaging.version.Version,
         script = f.readlines()
     result = io.StringIO()
     for line in script:
-        if (m := CPYTHON_INSTALL_PACKAGE_RE.match(line)) and m.group('verify_py_suffix'):
+        if m:=CPYTHON_INSTALL_PACKAGE_RE.match(line):
             existing_url_path = urllib.parse.urlparse(m.group('url')).path
             try:
                 matched_download = more_itertools.one(
@@ -197,16 +136,7 @@ def adapt_script(version: packaging.version.Version,
                 return
             new_package_name, new_package_url = matched_download.package_name, matched_download.url
             new_package_hash = Url.sha256_url(new_package_url, VersionDirectory.session)
-            try:
-                verify_sigstore_artifact(
-                    version,
-                    new_package_url,
-                    new_package_hash,
-                    session=VersionDirectory.session,
-                )
-            except (SigstoreVerificationError, requests.RequestException) as exc:
-                logger.error(f"Sigstore verification failed for {new_package_url}: {exc}")
-                return None
+            verify_sigstore_artifact(version, new_package_url, new_package_hash)
 
             verify_py_suffix = str(version.major)+str(version.minor)
 
@@ -374,16 +304,15 @@ def uses_t_thunks(version: packaging.version.Version) -> bool:
 
 Arguments: argparse.Namespace
 
-def main(argv=None):
+def main():
     global Arguments
-    Arguments = parse_args(argv)
+    Arguments = parse_args()
     logging.basicConfig(level=logging.DEBUG if Arguments.verbose else logging.INFO)
 
-    if Arguments.verify is not None or Arguments.versions_json_env:
-        return verify_versions(
-            Arguments.verify or (),
-            versions_json_env=Arguments.versions_json_env,
-        )
+    if Arguments.verify:
+        for version_name in Arguments.verify:
+            verify_definition(version_name)
+        return 0
 
     cached_session=requests_html.HTMLSession()
     global VersionDirectory
@@ -417,16 +346,10 @@ def main(argv=None):
     )
 
     logger.info("Versions to add:\n"+pprint.pformat(versions_to_add))
-    added = False
-    failed = False
+    result = False
     for version_to_add in versions_to_add:
-        if add_version(version_to_add):
-            added = True
-        else:
-            failed = True
-    if failed:
-        return 2
-    return int(not added)
+        result = add_version(version_to_add) or result
+    return int(not result)
 
 
 def get_pending_versions() -> typing.Set[packaging.version.Version]:
@@ -448,7 +371,7 @@ def get_pending_versions() -> typing.Set[packaging.version.Version]:
     return pending_versions
 
 
-def parse_args(argv=None):
+def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "-d", "--dry-run", action="store_true",
@@ -459,14 +382,10 @@ def parse_args(argv=None):
         help="Increase verbosity of logging",
     )
     parser.add_argument(
-        "--verify", nargs="*", metavar="VERSION",
-        help="Verify Sigstore signatures for existing CPython definition scripts instead of adding versions",
+        "--verify", nargs="+", metavar="VERSION",
+        help="Verify the Sigstore signatures in these existing build scripts instead of adding versions",
     )
-    parser.add_argument(
-        "--versions-json-env",
-        help="With --verify, read additional version names from a JSON array in this env var",
-    )
-    parsed = parser.parse_args(argv)
+    parsed = parser.parse_args()
     return parsed
 
 
@@ -893,9 +812,8 @@ class Url:
 
 class Requests:
     @staticmethod
-    def get(url: str, session: typing.Optional[requests.Session] = None) -> requests.Response:
-        requester = session if session is not None else requests
-        response = requester.get(url, timeout=30)
+    def get(url: str) -> requests.Response:
+        response = requests.get(url, timeout=30)
         response.raise_for_status()
         return response
 

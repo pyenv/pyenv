@@ -10,6 +10,7 @@ jobs:
     outputs:
       versions: ${{steps.modified-versions.outputs.versions}}
       versions_cpython_only: ${{steps.modified-versions.outputs.versions_cpython_only}}
+      versions_cpython_releases: ${{steps.modified-versions.outputs.versions_cpython_releases}}
       versions_macos_build_exclude: ${{steps.modified-versions.outputs.versions_macos_build_exclude}}
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +34,12 @@ jobs:
           EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64);
           echo "versions_cpython_only<<$EOF" >> $GITHUB_ENV;
           echo "$versions_cpython_only" >> $GITHUB_ENV;
+          echo "$EOF" >> $GITHUB_ENV;
+
+          versions_cpython_releases=$(grep -Ev '(-dev|t)$' <<<"$versions_cpython_only")
+          EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64);
+          echo "versions_cpython_releases<<$EOF" >> $GITHUB_ENV;
+          echo "$versions_cpython_releases" >> $GITHUB_ENV;
           echo "$EOF" >> $GITHUB_ENV;
       - run: pip install packaging
       - name: Build exclusions JSON
@@ -86,10 +93,11 @@ jobs:
         run: |
           echo "versions=`echo "${{ env.versions }}" | jq -R . | jq -sc .`" >> $GITHUB_OUTPUT
           echo "versions_cpython_only=`echo "${{ env.versions_cpython_only }}" | jq -R . | jq -sc .`" >> $GITHUB_OUTPUT
+          echo "versions_cpython_releases=`echo "${{ env.versions_cpython_releases }}" | jq -R . | jq -sc .`" >> $GITHUB_OUTPUT
           echo 'versions_macos_build_exclude=${{ env.versions_macos_build_exclude_json }}' >> $GITHUB_OUTPUT
   verify_cpython_sigstore:
     needs: discover_modified_scripts
-    if: needs.discover_modified_scripts.outputs.versions_cpython_only != '[""]'
+    if: needs.discover_modified_scripts.outputs.versions_cpython_releases != '[""]'
     runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v7
@@ -98,12 +106,8 @@ jobs:
           python-version: 3
           cache: 'pip'
           cache-dependency-path: plugins/python-build/scripts/requirements.txt
-      - name: Install Sigstore verification dependencies
-        run: pip install -r plugins/python-build/scripts/requirements.txt
-      - name: Verify CPython Sigstore signatures
-        env:
-          VERSIONS_JSON: ${{ needs.discover_modified_scripts.outputs.versions_cpython_only }}
-        run: python plugins/python-build/scripts/add_cpython.py --verify --versions-json-env VERSIONS_JSON
+      - run: pip install -r plugins/python-build/scripts/requirements.txt
+      - run: python plugins/python-build/scripts/add_cpython.py --verify ${{ join(fromJSON(needs.discover_modified_scripts.outputs.versions_cpython_releases), ' ') }}
   macos_build:
     needs: discover_modified_scripts
     if: needs.discover_modified_scripts.outputs.versions != '[""]'
