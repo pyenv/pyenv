@@ -12,14 +12,20 @@ packages=("$@")
 # with --recursive, brew uses info from formula rather than install receipt,
 # possibly giving incorrect info if the installation is outdated
 # so we have to recurse ourselves
+OLDIFS="$IFS"
 brew_uses() {
   package="${1:?}"
-  local -a direct_rdepends=($(brew uses --installed --include-build "$package"))
+  local -a direct_rdepends
+  direct_rdepends=($(brew uses --installed "$package") $(brew uses --installed --include-build "$package"))
   for rdep in "${direct_rdepends[@]}"; do
-    if ( IFS=:; [[ ":${rdepends[*]}:" != *:"$rdep":* ]] ); then
+    if { IFS=:; [[ ":${rdepends[*]}:" != *:"$rdep":* ]] ]; then
+      IFS="$OLDIFS"
       rdepends+=($rdep)
       brew_uses "$rdep"
+    else
+      IFS="$OLDIFS"
     fi
+
   done
 }
 
