@@ -109,11 +109,13 @@ jobs:
           export PYENV_ROOT="$GITHUB_WORKSPACE"
           echo "PYENV_ROOT=$PYENV_ROOT" >> $GITHUB_ENV
           echo "$PYENV_ROOT/shims:$PYENV_ROOT/bin" >> $GITHUB_PATH
-      - run: |
+      - if: runner.os == 'macOS' && runner.arch != 'X64'
+        run: |
           #prerequisites
-          brew install openssl readline sqlite3 xz tcl-tk@8 libb2 zstd gdbm
+          HOMEBREW_NO_INSTALL_UPGRADE=1 brew install openssl readline sqlite3 xz tcl-tk@8 libb2 zstd gdbm
+      - run: |
           if [[ "${{ matrix.python-version }}" =~ pypy.*-(src|dev) ]]; then
-            export PYENV_BOOTSTRAP_VERSION=pypy2.7-7
+            export PYENV_BOOTSTRAP_VERSION=pypy2.7
             echo "PYENV_BOOTSTRAP_VERSION=$PYENV_BOOTSTRAP_VERSION" >> $GITHUB_ENV
             pyenv install $PYENV_BOOTSTRAP_VERSION
           fi
@@ -125,20 +127,20 @@ jobs:
           pyenv --debug install ${{ matrix.python-version }} && rc=$? || rc=$?
           if [[ $rc -ne 0 ]]; then echo config.log:; cat $TMPDIR/python-build*/*/config.log; false; fi
           pyenv global ${{ matrix.python-version }}
-      # Micropython doesn't support --version
       - run: |
           #print version
+          # Micropython doesn't support --version
           if [[ "${{ matrix.python-version }}" == "micropython-"* ]]; then
             python -c 'import sys; print(sys.version)'
           else
             python --version
             python -m pip --version
           fi
-      # Micropython doesn't support sys.executable, os.path, older versions even os
       - env:
           EXPECTED_PYTHON: ${{ matrix.python-version }}
         run: |
           #check
+          # Micropython doesn't support sys.executable, os.path, older versions even os
           if [[ "${{ matrix.python-version }}" == "micropython-"* ]]; then
             [[ $(pyenv which python) == "${{ env.PYENV_ROOT }}/versions/${{ matrix.python-version }}/bin/python" ]] || exit 1
             python -c 'import sys; assert sys.implementation.name == "micropython"'
@@ -179,9 +181,14 @@ jobs:
           export PYENV_ROOT="$GITHUB_WORKSPACE"
           echo "PYENV_ROOT=$PYENV_ROOT" >> $GITHUB_ENV
           echo "$PYENV_ROOT/shims:$PYENV_ROOT/bin" >> $GITHUB_PATH
-      - run: |
+      # Homebrew stopped building new bottles for MacOS Intel since August 28, 2026
+      # So we're relying on preinstalled formulae for checks
+      - if: runner.os == 'macOS' && runner.arch != 'X64'
+        run: |
           #prerequisites
-          brew install sqlite3 xz tcl-tk@8 libb2 zstd
+          HOMEBREW_NO_INSTALL_UPGRADE=1 brew install sqlite3 xz tcl-tk@8 libb2 zstd
+      - run: |
+          #remove formulae that we're testing without
           "$GITHUB_WORKSPACE/.github/workflows/scripts/brew-uninstall-cascade.sh" $(brew list | grep -E '^openssl(@|$)') readline
       - run: |
           #build

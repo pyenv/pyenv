@@ -1,0 +1,20 @@
+export CONDA_PLUGINS_AUTO_ACCEPT_TOS=true
+case "$(anaconda_architecture 2>/dev/null || true)" in
+"Linux-aarch64" )
+  install_script "Miniconda3-py312_26.10.0-0-Linux-aarch64" "https://repo.anaconda.com/miniconda/Miniconda3-py312_26.10.0-0-Linux-aarch64.sh#2b146d9aa54d1a84b759ca5310b321279f7b67a57ba227029391a40aef2f328f" "miniconda" verify_py312
+  ;;
+"Linux-x86_64" )
+  install_script "Miniconda3-py312_26.10.0-0-Linux-x86_64" "https://repo.anaconda.com/miniconda/Miniconda3-py312_26.10.0-0-Linux-x86_64.sh#51e619f0facac44e9c51a5dff6c93d28724addbddf45564a02868af93fe33a67" "miniconda" verify_py312
+  ;;
+"MacOSX-arm64" )
+  install_script "Miniconda3-py312_26.10.0-0-MacOSX-arm64" "https://repo.anaconda.com/miniconda/Miniconda3-py312_26.10.0-0-MacOSX-arm64.sh#8f30f837fdbe933a31ff706b0d46e0040c226969bb2f3defeb79a37e53bc17ae" "miniconda" verify_py312
+  ;;
+* )
+  { echo
+    colorize 1 "ERROR"
+    echo ": The binary distribution of Miniconda is not available for $(anaconda_architecture 2>/dev/null || true)."
+    echo
+  } >&2
+  exit 1
+  ;;
+esac

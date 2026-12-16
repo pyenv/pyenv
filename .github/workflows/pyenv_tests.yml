@@ -20,13 +20,20 @@ jobs:
           - macos-15
           - macos-15-intel
           - macos-26
+          - macos-26-intel
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - name: Install prerequisites
+        if: runner.os == 'macOS'
+        # Homebrew stopped building new bottles for MacOS Intel since August 28, 2026
+        # So we're relying on preinstalled formulae for checks
+        # GNU Parallel is required for parallel testing and is arch-independent
         run: |
-          if test "$RUNNER_OS" == "macOS"; then
-            brew install coreutils fish parallel
+          if [[ ${{ runner.arch }} != 'X64' ]]; then
+            HOMEBREW_NO_INSTALL_UPGRADE=1 brew install coreutils fish parallel
+          else
+            HOMEBREW_NO_INSTALL_UPGRADE=1 brew install parallel
           fi
       - name: Run tests
         run: |

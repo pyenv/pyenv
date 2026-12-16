@@ -1,0 +1,1 @@
+install_package micropython-1.29.0 https://github.com/micropython/micropython/releases/download/v1.29.0/micropython-1.29.0.tar.xz#d925a7c664e79a2bdf3dfcb285ba5e2237041cc35a0bd4ee573b6c5711efeca0 micropython

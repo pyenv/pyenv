@@ -1,7 +1,7 @@
 # The `pyenv --version' subcommand. See lib/pyenv.bash.
 
 _pyenv_cmd___version() {
-  version="2.9.0"
+  version="2.9.1"
   git_revision=
 
   # not using grep -q to avoid SIGPIPE which would fail the condition
