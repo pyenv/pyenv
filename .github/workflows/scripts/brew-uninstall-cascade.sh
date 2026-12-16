@@ -11,7 +11,6 @@ packages=("$@")
 # packages that require them all rather than any of them
 for package in "${packages[@]}"; do
   addition="$(brew uses --installed --recursive "$package")"
-  echo $addition
   rdepends+=($addition)
 done
 brew uninstall "${packages[@]}" "${rdepends[@]}"
