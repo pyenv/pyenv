@@ -7,16 +7,15 @@ set -x
 declare -a packages rdepends
 packages=("$@")
 
-# have to try one by one, otherwise `brew uses` would only print
+# Have to try one by one, otherwise `brew uses` would only print
 # packages that require them all rather than any of them.
-# with --recursive, brew uses info from formula rather than install receipt,
-# possibly giving incorrect info if the installation is outdated
-# so we have to recurse ourselves
+# With --recursive or --include-*, brew uses info from formula rather than install receipt,
+# possibly giving incorrect info if the installation is outdated.
 OLDIFS="$IFS"
 brew_uses() {
   package="${1:?}"
   local -a direct_rdepends
-  direct_rdepends=($(brew uses --installed "$package") $(brew uses --installed --include-build "$package"))
+  direct_rdepends=($(brew uses --installed "$package") $(brew uses --installed --include-build --include-test "$package"))
   for rdep in "${direct_rdepends[@]}"; do
     if { IFS=:; [[ ":${rdepends[*]}:" != *:"$rdep":* ]]; }; then
       IFS="$OLDIFS"
@@ -32,4 +31,4 @@ brew_uses() {
 for package in "${packages[@]}"; do
   brew_uses "$package"
 done
-brew uninstall "${packages[@]}" "${rdepends[@]}"
+HOMEBREW_NO_AUTOREMOVE=1 brew uninstall "${packages[@]}" "${rdepends[@]}"
