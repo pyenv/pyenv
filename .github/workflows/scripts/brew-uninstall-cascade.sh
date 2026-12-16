@@ -14,14 +14,16 @@ packages=("$@")
 # so we have to recurse ourselves
 brew_uses() {
   package="${1:?}"
-  local -a rdepends=($(brew uses --installed --include-build "$package"))
-  for rdep in "${rdepends[@]}"; do
-    rdepends+=($(brew_uses "$rdep"))
+  local -a direct_rdepends=($(brew uses --installed --include-build "$package"))
+  for rdep in "${direct_rdepends[@]}"; do
+    if ( IFS=:; [[ ":${rdepends[*]}:" != *:"$rdep":* ]] ); then
+      rdepends+=($rdep)
+      brew_uses "$rdep"
+    fi
   done
-  echo "${rdepends[@]}"
 }
 
 for package in "${packages[@]}"; do
-  rdepends+=($(brew_uses "$package"})
+  brew_uses "$package"
 done
 brew uninstall "${packages[@]}" "${rdepends[@]}"
