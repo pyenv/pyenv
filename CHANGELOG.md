@@ -1,5 +1,12 @@
 # Version History
 
+## Release v2.9.1
+* rehash: Fix error handling in the (unlikely) case when executable discovery fails by @gztong666 in https://github.com/pyenv/pyenv/pull/3695
+* python-build: add Jython 2.7.5 and MicroPython 1.29.0 by @l1219377438-sys in https://github.com/pyenv/pyenv/pull/3709
+* python-build: add Miniconda3 26.10.0-0 by @l1219377438-sys in https://github.com/pyenv/pyenv/pull/3711
+* CI: fix macos-intel jobs after Homebrew dropping support; misc fixes by @native-api in https://github.com/pyenv/pyenv/pull/3710
+* Add CPython 3.16.0a3 by @pyenv-bot[bot] in https://github.com/pyenv/pyenv/pull/3713
+
 ## Release v2.9.0
 * python_build: Build bundled OpenSSL with --libdir=lib by @native-api in https://github.com/pyenv/pyenv/pull/3630
 * python-build: don't fall back to `openssl` formula by @native-api in https://github.com/pyenv/pyenv/pull/3631
