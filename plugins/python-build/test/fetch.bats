@@ -193,3 +193,27 @@ DEF
   assert_success
   unstub git
 }
+
+@test "PYTHON_BUILD_CURL_OPTS preserves quoted arguments with spaces" {
+  local curl_args="$BATS_TEST_TMPDIR/curl-args.log"
+  stub curl " : printf 'argc=%d\\n' \"\$#\" > '$curl_args'; printf '[%s]\\n' \"\$@\" >> '$curl_args'"
+
+  export PYTHON_BUILD_CURL_OPTS="--header 'X-Custom: foo bar' --cacert '/my certs/ca.pem'"
+  run_inline_definition <<'DEF'
+http_head_curl "http://example.com/file.tar.gz"
+DEF
+  assert_success
+  unstub curl
+
+  run cat "$curl_args"
+  assert_success
+  assert_output <<'OUT'
+argc=6
+[-qsILf]
+[--header]
+[X-Custom: foo bar]
+[--cacert]
+[/my certs/ca.pem]
+[http://example.com/file.tar.gz]
+OUT
+}

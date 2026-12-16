@@ -1,0 +1,14 @@
+VERSION='8.1.1'
+PYVER='3.12'
+
+# https://www.pypy.org/checksums.html
+hash=e2ab6c1a201cc69cfb8a9cc97c0118358188f7a13db98c64384a506712564e18
+
+### end of manual settings - following lines same for every download
+
+ver="pypy${PYVER}-v${VERSION}-src"
+url="https://downloads.python.org/pypy/${ver}.tar.gz"
+
+require_openssl3
+install_package "openssl-3.6.5" "https://github.com/openssl/openssl/releases/download/openssl-3.6.5/openssl-3.6.5.tar.gz#a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98" mac_openssl --if has_broken_mac_openssl
+install_package "${ver}" "${url}#${hash}" 'pypy_builder' "verify_py${PYVER//./}" 'ensurepip'

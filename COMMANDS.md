@@ -91,6 +91,17 @@ or, if you prefer 3.3.3 over 2.7.6,
     Python 3.3.3
 
 
+You can also add version(s) to an existing set by using `--add`,
+either appending (the default) or prepending. Specifying "`--add`" with `--append`/`--prepend` is optional,
+it effectively serves as a shorter alias to `--append`:
+
+    $ pyenv local --add 3.12.0
+    $ pyenv local --add --append 3.12.0
+    $ pyenv local --prepend 3.13.0
+
+Note that when the local version is set by a `.python-version` up the directory tree,
+`--add` reads the existing set from there -- but writes the combined result to `.python-version` in the current directory.
+
 You can use the `-f/--force` flag to force setting versions even if some aren't installed.
 This is mainly useful in special cases like provisioning scripts.
 
@@ -203,13 +214,14 @@ or, if you prefer 3.3.3 over 2.7.6,
 
 Install a Python version (using [`python-build`](https://github.com/pyenv/pyenv/tree/master/plugins/python-build)).
 
-    Usage: pyenv install [-f] [-kvp] <version>[:<alias>]
-           pyenv install [-f] [-kvp] <definition-file>[:<alias>]
+    Usage: pyenv install [-f] [-kvp] [--pre[release]] <version>[:<alias>] ...
+           pyenv install [-f] [-kvp] <definition-file>[:<alias>] ...
            pyenv install -l|--list
 
       -l/--list             List all available versions
       -f/--force            Install even if the version appears to be installed already
       -s/--skip-existing    Skip the installation if the version appears to be installed already
+      --pre/--prerelease    Include prereleases when resolving version prefixes
 
       python-build options:
 
@@ -372,13 +384,14 @@ locations of the currently selected versions.
 
 Displays the latest installed or known version with the given prefix
 
-    Usage: pyenv latest [-k|--known] <prefix>
+    Usage: pyenv latest [-k|--known] [--pre[release]] <prefix>
 
-     -k/--known      Select from all known versions instead of installed
+     -k/--known         Select from all known versions instead of installed
+     --pre/--prerelease Include prerelease versions (alpha, beta, rc)
 
 Only full prefixes are searched: in the actual name, the given prefix must be followed by a dot or a dash.
 
-Prereleases and versions with specific suffixes (e.g. `-src`) are ignored.
+Prereleases and versions with specific suffixes (e.g. `-dev`, `-src`, `-latest`) are ignored by default. Pass `--pre` / `--prerelease` to include prereleases (alpha, beta, rc) while still ignoring `-dev`, `-src`, and `-latest`.
 
 ## `pyenv hooks`
 

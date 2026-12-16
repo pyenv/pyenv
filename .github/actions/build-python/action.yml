@@ -15,12 +15,13 @@ runs:
         export PYENV_ROOT="$GITHUB_WORKSPACE"
         echo "PYENV_ROOT=$PYENV_ROOT" >> $GITHUB_ENV
         echo "$PYENV_ROOT/shims:$PYENV_ROOT/bin" >> $GITHUB_PATH
-    # The two OSes differ only in this step.
-    - if: runner.os == 'macOS'
+      # Homebrew stopped building new bottles for MacOS Intel since August 28, 2026
+      # So we're relying on preinstalled formulae for checks
+    - if: runner.os == 'macOS' && runner.arch != 'X64'
       shell: bash
       run: |
         #prerequisites
-        brew install openssl readline sqlite3 xz tcl-tk@8 libb2 zstd gdbm
+        HOMEBREW_NO_INSTALL_UPGRADE=1 brew install openssl readline sqlite3 xz tcl-tk@8 libb2 zstd gdbm
     - if: runner.os == 'Linux'
       shell: bash
       run: |
@@ -38,7 +39,7 @@ runs:
         #print version
         python --version
         python -m pip --version
-    - shell: python  # Prove that actual Python == expected Python
+    - shell: python
       env:
         EXPECTED_PYTHON: ${{ inputs.python-version }}
       run: import os, sys ; assert sys.version.startswith(os.getenv("EXPECTED_PYTHON"))

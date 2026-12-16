@@ -3,9 +3,15 @@
 # Summary: Set or show the local application-specific Python version(s)
 #
 # Usage: pyenv local [-f|--force] [<version> [...]]
+#        pyenv local [-f|--force] [[--add] [--append|--prepend]] <version> [...]
 #        pyenv local --unset
 #
 #   -f/--force    Do not verify that the versions being set exist
+#   --add         Add version(s) to the existing locally set version(s)
+#                 (which may originate from `.python-version' up the directory tree)
+#     --append      Append version(s) (default)
+#     --prepend     Prepend version(s)
+#   --unset       Remove the local `.python-version' file
 #
 # Sets the local application-specific Python version(s) by writing the
 # version name to a file named `.python-version'.
@@ -20,7 +26,7 @@
 # <version> can be specified multiple times and should be a version
 # tag known to pyenv.  The special version string `system' will use
 # your default system Python.  Run `pyenv versions' for a list of
-# available Python versions.
+# installed Python versions.
 #
 # Example: To enable the python2.7 and python3.7 shims to find their
 #          respective executables you could set both versions with:
@@ -33,44 +39,112 @@ set -euo pipefail
 
 # Provide pyenv completions
 if [ "${1:-}" = "--complete" ]; then
+  echo --add
+  echo --append
+  echo --prepend
   echo --unset
   echo system
   exec pyenv-versions --bare
 fi
 
-FORCE=
+mode="print"
+set_mode="overwrite"
+force=
 
 while [[ $# -gt 0 ]]
 do
     case "$1" in
         -f|--force)
-            FORCE=1
-            shift
+            force=1
+            ;;
+        --add|--append)
+            mode="set"
+            set_mode="append"
+            ;;
+        --prepend)
+            mode="set"
+            set_mode="prepend"
+            ;;
+        --unset)
+            mode="unset"
             ;;
         *)
             break
             ;;
     esac
+    shift
 done
-
 versions=("$@")
+if [[ $mode == "print" ]] && ((${#versions[@]})); then
+  mode="set"
+fi
 
-if [ "${versions:-}" = "--unset" ]; then
+
+if [[ $mode == "unset" ]]; then
+  if ((${#versions[@]})); then
+    echo "pyenv: \`--unset' does not accept arguments" >&2
+    exit 1
+  fi
   rm -f .python-version
-elif [ -n "${versions:-}" ]; then
-  pyenv-version-file-write ${FORCE:+-f }.python-version "${versions[@]}"
-else
+  exit
+fi
+
+if [[ $mode == "set" ]] && ! ((${#versions[@]})); then
+    echo "pyenv: \`--add'/\`--append'/\`--prepend' requires a version argument" >&2
+    exit 1
+fi
+
+existing=()
+if [[ $mode != "set" || $set_mode != "overwrite" ]]; then
   if version_file="$(pyenv-version-file "$PWD")"; then
+    OLDIFS="$IFS"
     # VAR=() of unquoted value does glob expansion (against the current dir's contents) after IFS-splitting
     # which is undesired
     set -f
-    IFS=: versions=($(pyenv-version-file-read "$version_file"))
+    IFS=: existing=($(pyenv-version-file-read "$version_file" || true))
     set +f
-    for version in "${versions[@]}"; do
-      echo "$version"
-    done
-  else
-    echo "pyenv: no local version configured for this directory" >&2
-    exit 1
+    IFS="$OLDIFS"
+  fi
+  if [[ $mode == "print" ]]; then
+    if ((${#existing[@]})); then
+      printf '%s\n' "${existing[@]}"
+      exit
+    else
+      echo "pyenv: no local version configured for this directory" >&2
+      exit 1
+    fi
   fi
 fi
+
+case $set_mode in
+  overwrite)
+    # should always be non-empty, otherwise it'd be in print mode
+    combined=("${versions[@]}")
+    ;;
+  append)
+    combined=(${existing[@]+"${existing[@]}"} "${versions[@]}")
+    ;;
+  prepend)
+    combined=("${versions[@]}" ${existing[@]+"${existing[@]}"})
+    ;;
+  *)
+    echo "pyenv-local: internal error: unknown set_mode \`$set_mode'" >&2
+    exit 1
+    ;;
+esac
+
+deduped=()
+for candidate in "${combined[@]}"; do
+  seen=
+  for item in ${deduped[@]+"${deduped[@]}"}; do
+    if [[ $item == "$candidate" ]]; then
+      seen=1
+      break
+    fi
+  done
+  if [[ -z $seen ]]; then
+    deduped+=("$candidate")
+  fi
+done
+
+pyenv-version-file-write ${force:+-f }.python-version "${deduped[@]}"

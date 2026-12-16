@@ -119,6 +119,60 @@ OUT
   unstub python-build
 }
 
+@test "install --prerelease forwards flag to pyenv-latest" {
+  stub_python_build_lib
+  for i in {1..2}; do stub_python_build_no_latest; done
+  stub pyenv-latest \
+      '-f -k --prerelease 3.11 : echo 3.11.9' \
+      '-f -k --prerelease 3.12 : echo 3.12.0a5'
+
+  run pyenv-install --prerelease 3.11 3.12
+  assert_success
+  assert_output <<OUT
+python-build 3.11.9 ${PYENV_ROOT}/versions/3.11.9
+python-build 3.12.0a5 ${PYENV_ROOT}/versions/3.12.0a5
+OUT
+
+  unstub python-build
+  unstub pyenv-latest
+}
+
+@test "install --pre forwards --prerelease to pyenv-latest" {
+  stub_python_build_lib
+  stub_python_build_no_latest
+  stub pyenv-latest '-f -k --prerelease 3.16 : echo 3.16.0a2'
+
+  run pyenv-install --pre 3.16
+  assert_success
+  assert_output <<OUT
+python-build 3.16.0a2 ${PYENV_ROOT}/versions/3.16.0a2
+OUT
+
+  unstub python-build
+  unstub pyenv-latest
+}
+
+@test "install --prerelease resolves prerelease prefixes via pyenv-latest" {
+  stub_python_build_lib
+  stub_python_build_lib '--definitions : printf "%s\n" 3.11.9 3.12-dev 3.12.0a2 3.12.0a10 3.12.0a10t'
+  stub_python_build_no_latest
+  stub_python_build_lib '--definitions : printf "%s\n" 3.11.9 3.12-dev 3.12.0a2 3.12.0a10 3.12.0a10t'
+  stub_python_build_no_latest
+
+  PYENV_INSTALL_ROOT="$BATS_TEST_DIRNAME/../../.."
+  [[ -d "$PYENV_INSTALL_ROOT/libexec" ]] || skip "python-build is installed separately from pyenv"
+  export PATH="$PATH:$PYENV_INSTALL_ROOT/libexec"
+
+  run pyenv-install --prerelease 3.11 3.12:my-3.12
+  assert_success
+  assert_output <<OUT
+python-build 3.11.9 ${PYENV_ROOT}/versions/3.11.9
+python-build 3.12.0a10 ${PYENV_ROOT}/versions/my-3.12
+OUT
+
+  unstub python-build
+}
+
 
 @test "install resolves :latest" {
   stub_python_build_lib
@@ -327,6 +381,8 @@ OUT
 --list
 --force
 --skip-existing
+--pre
+--prerelease
 --keep
 --patch
 --verbose
@@ -393,6 +449,29 @@ OUT
 
   rmdir "${PYENV_ROOT}/versions/3.10.3"
   rmdir "${PYENV_ROOT}/versions/3.10.4"
+}
+
+@test "pyenv-uninstall refuses a version name with a trailing slash" {
+  mkdir -p "${PYENV_ROOT}/versions/3.10.3"
+  mkdir -p "${PYENV_ROOT}/versions/3.10.4"
+
+  run pyenv-uninstall -f 3.10.4 3.10.3/
+
+  assert_failure
+  assert_output "pyenv: invalid version name \`3.10.3/'"
+  assert [ -d "${PYENV_ROOT}/versions/3.10.3" ]
+  assert [ -d "${PYENV_ROOT}/versions/3.10.4" ]
+}
+
+@test "pyenv-uninstall refuses names that point to the versions directory or above" {
+  mkdir -p "${PYENV_ROOT}/versions/3.10.3"
+
+  for name in / // . .. 3.10.3/. 3.10.3/..; do
+    run pyenv-uninstall -f "$name"
+    assert_failure
+    assert_output "pyenv: invalid version name \`$name'"
+  done
+  assert [ -d "${PYENV_ROOT}/versions/3.10.3" ]
 }
 
 @test "show help for pyenv-uninstall" {
