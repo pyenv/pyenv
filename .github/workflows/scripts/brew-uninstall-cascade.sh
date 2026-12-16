@@ -18,7 +18,7 @@ brew_uses() {
   local -a direct_rdepends
   direct_rdepends=($(brew uses --installed "$package") $(brew uses --installed --include-build "$package"))
   for rdep in "${direct_rdepends[@]}"; do
-    if { IFS=:; [[ ":${rdepends[*]}:" != *:"$rdep":* ]] ]; then
+    if { IFS=:; [[ ":${rdepends[*]}:" != *:"$rdep":* ]]; }; then
       IFS="$OLDIFS"
       rdepends+=($rdep)
       brew_uses "$rdep"
