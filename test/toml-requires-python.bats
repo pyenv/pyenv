@@ -9,6 +9,10 @@ _setup() {
   # finds a one-line `requires-python = "..."'. It lives in its own directory
   # so that tests can hide it with path_without.
   create_executable "${PYENV_TEST_DIR}/toml-cli" toml <<'!'
+if [[ $* == "get --help" ]]; then
+  echo "    -r, --raw    Print strings raw, not as JSON"
+  exit
+fi
 if [[ $# -ne 4 || $1 != get || $2 != --raw || $4 != project.requires-python ]]; then
   echo "toml: unexpected arguments: $*" >&2
   exit 2
@@ -31,6 +35,15 @@ requires-python = "$1"
 
 stub_installed() {
   create_stub pyenv-versions "printf '%s\n' $*"
+}
+
+# Stand-in for toml-cli from PyPI, which is a different tool
+stub_toml_without_raw() {
+  create_executable "${PYENV_TEST_DIR}/toml-cli" toml <<'!'
+if [[ $* == "get --help" ]]; then echo "--toml-path"; exit; fi
+echo "No such option: --raw" >&2
+exit 2
+!
 }
 
 skip_without_tomllib() {
@@ -114,6 +127,7 @@ requires-python = "==3.11.*"
 @test "shows toml-cli errors" {
   write_pyproject ">=3.12"
   create_executable "${PYENV_TEST_DIR}/toml-cli" toml <<'!'
+if [[ $* == "get --help" ]]; then echo "--raw"; exit; fi
 echo "toml: invalid TOML" >&2
 exit 1
 !
@@ -130,6 +144,27 @@ exit 1
 name = "example"
 requires-python = '>=3.12'  # a comment
 !
+  stub_installed 3.11.9 3.12.1
+  run pyenv-toml-requires-python
+  assert_success "3.12.1"
+}
+
+@test "falls back to python3 if toml doesn't support --raw" {
+  skip_without_tomllib
+  stub_toml_without_raw
+  write_pyproject ">=3.12"
+  stub_installed 3.11.9 3.12.1
+  run pyenv-toml-requires-python
+  assert_success "3.12.1"
+}
+
+@test "falls back to python3 if toml is a shim of a version that isn't selected" {
+  skip_without_tomllib
+  create_executable "${PYENV_TEST_DIR}/toml-cli" toml <<'!'
+echo "pyenv: toml: command not found" >&2
+exit 127
+!
+  write_pyproject ">=3.12"
   stub_installed 3.11.9 3.12.1
   run pyenv-toml-requires-python
   assert_success "3.12.1"
@@ -169,6 +204,17 @@ pyenv: no \`requires-python' found in \`${PYENV_TEST_DIR}/myproject/pyproject.to
 
 @test "fails without toml-cli or python3 with tomllib" {
   PATH="$(path_without toml)"
+  write_pyproject ">=3.12"
+  create_stub python3 "exit 1"
+  run pyenv-toml-requires-python
+  assert_failure
+  assert_output <<!
+pyenv: reading \`pyproject.toml' needs \`toml' (https://github.com/gnprice/toml-cli) or a \`python3' with \`tomllib' (3.11+)
+!
+}
+
+@test "fails if toml doesn't support --raw and python3 has no tomllib" {
+  stub_toml_without_raw
   write_pyproject ">=3.12"
   create_stub python3 "exit 1"
   run pyenv-toml-requires-python
