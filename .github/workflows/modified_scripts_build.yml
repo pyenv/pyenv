@@ -188,9 +188,9 @@ jobs:
           #prerequisites
           HOMEBREW_NO_INSTALL_UPGRADE=1 brew install sqlite3 xz tcl-tk@8 libb2 zstd
       - run: |
-          export PS4='+(${BASH_SOURCE}:${LINENO}): ${FUNCNAME[0]:+${FUNCNAME[0]}(): }'
           #remove formulae that we're testing without
-          brew list --formula --full-name | grep -E '(^|/)openssl(@|$)'
+          ls -l $(brew --prefix)
+          ls -l $(brew --cellar)
           bash -x "$GITHUB_WORKSPACE/.github/workflows/scripts/brew-uninstall-cascade.sh" $(brew list --formula --full-name | grep -E '(^|/)openssl(@|$)') readline
       - run: |
           #build
