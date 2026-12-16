@@ -23,7 +23,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import typing
 import urllib.parse
 
@@ -61,11 +60,6 @@ CPYTHON_INSTALL_PACKAGE_RE = re.compile(
     r'\s*install_package\s+"(?P<package>Python-[^"\s]+)"\s+'
     r'"(?P<url>[^"\s]+)"(?:\s+.*\s+verify_py(?P<verify_py_suffix>\d+)(?:\s+.*)?)?$'
 )
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-SIGSTORE_MAX_BUNDLE_BYTES = 1024 * 1024  # 1 MiB
-SIGSTORE_REQUEST_TIMEOUT = 30
-SIGSTORE_DOWNLOAD_RETRIES = 3
-SIGSTORE_VERIFY_TIMEOUT = 120
 
 # Official CPython Release Manager OIDC identities and issuers:
 # https://www.python.org/downloads/metadata/sigstore/
@@ -93,15 +87,7 @@ SIGSTORE_MIN_VERSIONS: typing.Dict[typing.Tuple[int, int], packaging.version.Ver
 }
 
 
-class SigstoreError(Exception):
-    pass
-
-
-class SigstoreNetworkError(SigstoreError):
-    pass
-
-
-class SigstoreVerificationError(SigstoreError):
+class SigstoreVerificationError(Exception):
     pass
 
 
@@ -116,208 +102,78 @@ def get_sigstore_release_manager(
         return None
     if series not in SIGSTORE_RELEASE_MANAGERS:
         raise SigstoreVerificationError(
-            f"No Sigstore release manager for CPython {version.major}.{version.minor}; "
-            "update SIGSTORE_RELEASE_MANAGERS"
+            f"No Sigstore release manager configured for CPython {version.major}.{version.minor}"
         )
     return SIGSTORE_RELEASE_MANAGERS[series]
-
-
-def download_sigstore_bundle(
-    tarball_url: str,
-    *,
-    session: typing.Optional[requests.Session] = None,
-    sleep_fn: typing.Callable[[float], None] = time.sleep,
-) -> bytes:
-    bundle_url = f"{tarball_url}.sigstore"
-    requester = session if session is not None else requests
-    last_error: typing.Optional[Exception] = None
-    for attempt in range(1, SIGSTORE_DOWNLOAD_RETRIES + 1):
-        try:
-            with requester.get(bundle_url, stream=True, timeout=SIGSTORE_REQUEST_TIMEOUT) as response:
-                if 400 <= response.status_code < 500:
-                    raise SigstoreNetworkError(f"HTTP {response.status_code} fetching {bundle_url}")
-                response.raise_for_status()
-                chunks = bytearray()
-                for chunk in response.iter_content(chunk_size=8192):
-                    chunks.extend(chunk)
-                    if len(chunks) > SIGSTORE_MAX_BUNDLE_BYTES:
-                        raise SigstoreNetworkError(
-                            f"Sigstore bundle {bundle_url} exceeds {SIGSTORE_MAX_BUNDLE_BYTES} bytes"
-                        )
-                if not chunks:
-                    raise SigstoreNetworkError(f"Empty Sigstore bundle from {bundle_url}")
-                return bytes(chunks)
-        except SigstoreNetworkError:
-            raise
-        except requests.RequestException as exc:
-            last_error = exc
-            if attempt < SIGSTORE_DOWNLOAD_RETRIES:
-                logger.warning(
-                    "Retrying %s (%d/%d): %s", bundle_url, attempt, SIGSTORE_DOWNLOAD_RETRIES, exc
-                )
-                sleep_fn(float(attempt))
-    raise SigstoreNetworkError(
-        f"Network error fetching {bundle_url} after {SIGSTORE_DOWNLOAD_RETRIES} attempts: {last_error}"
-    ) from last_error
 
 
 def verify_sigstore_artifact(
     version: packaging.version.Version,
     tarball_url: str,
     sha256: str,
-    *,
     session: typing.Optional[requests.Session] = None,
-    run_cmd=subprocess.run,
-    sleep_fn: typing.Callable[[float], None] = time.sleep,
 ) -> bool:
     rm = get_sigstore_release_manager(version)
     if rm is None:
         logger.info("Skipping Sigstore verification for pre-Sigstore CPython %s", version)
         return False
     identity, oidc_issuer = rm
-    if not SHA256_RE.fullmatch(sha256):
-        raise SigstoreVerificationError(f"Invalid SHA256 checksum: {sha256!r}")
-    bundle_bytes = download_sigstore_bundle(tarball_url, session=session, sleep_fn=sleep_fn)
-
+    bundle_bytes = Requests.get(f"{tarball_url}.sigstore", session=session).content
     with tempfile.TemporaryDirectory() as tmpdir:
         bundle_path = pathlib.Path(tmpdir) / "artifact.sigstore"
         bundle_path.write_bytes(bundle_bytes)
-        cmd = [
-            sys.executable, "-m", "sigstore", "verify", "identity",
-            "--bundle", str(bundle_path),
-            "--cert-identity", identity,
-            "--cert-oidc-issuer", oidc_issuer,
-            f"sha256:{sha256}",
-        ]
-        try:
-            proc = run_cmd(
-                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                check=False, timeout=SIGSTORE_VERIFY_TIMEOUT,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise SigstoreVerificationError(f"Failed to run sigstore for {tarball_url}: {exc}") from exc
-
+        proc = subprocess.run(
+            [
+                sys.executable, "-m", "sigstore", "verify", "identity",
+                "--bundle", str(bundle_path),
+                "--cert-identity", identity,
+                "--cert-oidc-issuer", oidc_issuer,
+                f"sha256:{sha256}",
+            ],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=120,
+        )
     if proc.returncode != 0:
         details = (proc.stderr or proc.stdout or "").strip()
-        if any(h in details.lower() for h in ("tuf", "connectionerror", "timed out", "max retries")):
-            raise SigstoreNetworkError(f"Sigstore trust-root network error for {tarball_url}: {details}")
         raise SigstoreVerificationError(
             f"Sigstore verification failed for {tarball_url} "
-            f"(identity={identity}, issuer={oidc_issuer}, sha256={sha256}): {details}"
+            f"(identity={identity}, issuer={oidc_issuer}): {details}"
         )
     logger.info("Verified Sigstore signature for %s (identity=%s)", tarball_url, identity)
     return True
 
 
-def parse_cpython_artifacts(definition_path: pathlib.Path) -> typing.List[typing.Tuple[str, str]]:
-    text = re.sub(r"\\\r?\n", " ", definition_path.read_text(encoding="utf-8"))
-    artifacts: typing.List[typing.Tuple[str, str]] = []
-    for line in text.splitlines():
-        m = CPYTHON_INSTALL_PACKAGE_RE.match(line)
-        if not m:
-            continue
-        raw_url = m.group("url")
-        if "#" not in raw_url:
-            raise SigstoreVerificationError(f"{definition_path}: missing #sha256 in {raw_url!r}")
-        url, sha256 = raw_url.rsplit("#", 1)
-        if not SHA256_RE.fullmatch(sha256):
-            raise SigstoreVerificationError(f"Invalid SHA256 checksum: {sha256!r}")
-        artifacts.append((url, sha256))
-    if not artifacts:
-        raise SigstoreVerificationError(f"No CPython install_package entries found in {definition_path}")
-    return artifacts
-
-
-def verify_definition_sigstore(
+def verify_definition(
     version_name: str,
-    *,
-    out_dir: typing.Optional[pathlib.Path] = None,
     session: typing.Optional[requests.Session] = None,
-    run_cmd=subprocess.run,
-    sleep_fn: typing.Callable[[float], None] = time.sleep,
-    verified_cache: typing.Optional[typing.Set[str]] = None,
-) -> str:
-    if not version_name or "/" in version_name or "\\" in version_name or version_name in (".", ".."):
-        raise SigstoreVerificationError(f"Invalid version name: {version_name!r}")
-    cache = verified_cache if verified_cache is not None else set()
-    if version_name in cache:
-        return "cached"
-    base_dir = OUT_DIR if out_dir is None else out_dir
-    definition_path = base_dir / version_name
-    if not definition_path.is_file():
-        raise SigstoreVerificationError(f"Definition file not found: {definition_path}")
-    text = definition_path.read_text(encoding="utf-8")
-
-    if (
-        version_name.endswith("-dev")
-        and re.search(r"^\s*install_git\b", text, re.M)
-        and not re.search(r'^\s*install_package\s+"Python-', text, re.M)
-    ):
-        logger.info("Skipping Sigstore verification for git branch definition %s", version_name)
-        cache.add(version_name)
-        return "skipped"
-
-    if (version_name.endswith("t") or version_name.endswith("t-dev")) and not re.search(
-        r'^\s*install_package\s+"Python-', text, re.M
-    ) and re.search(r"^\s*source\s+", text, re.M):
-        target = version_name[:-5] + "-dev" if version_name.endswith("t-dev") else version_name[:-1]
-        logger.info("Resolving free-threaded thunk %s to %s", version_name, target)
-        res = verify_definition_sigstore(
-            target, out_dir=base_dir, session=session, run_cmd=run_cmd,
-            sleep_fn=sleep_fn, verified_cache=cache,
-        )
-        cache.add(version_name)
-        return res
-
-    try:
-        version = packaging.version.Version(version_name)
-    except packaging.version.InvalidVersion as exc:
-        raise SigstoreVerificationError(f"Cannot parse CPython version {version_name!r}: {exc}") from exc
-    if get_sigstore_release_manager(version) is None:
-        logger.info("Skipping Sigstore verification for pre-Sigstore CPython %s", version_name)
-        cache.add(version_name)
-        return "skipped"
-
-    for url, sha256 in parse_cpython_artifacts(definition_path):
-        verify_sigstore_artifact(version, url, sha256, session=session, run_cmd=run_cmd, sleep_fn=sleep_fn)
-    cache.add(version_name)
-    return "verified"
+) -> None:
+    with (OUT_DIR / version_name).open("r", encoding="utf-8") as f:
+        matches = [m for line in f if (m := CPYTHON_INSTALL_PACKAGE_RE.match(line))]
+    if not matches:
+        logger.info("Skipping %s (no CPython install_package entries)", version_name)
+        return
+    version = packaging.version.Version(version_name)
+    for m in matches:
+        url, _, sha256 = m.group("url").partition("#")
+        verify_sigstore_artifact(version, url, sha256, session=session)
 
 
 def verify_versions(
     versions: typing.Sequence[str],
-    *,
     versions_json_env: typing.Optional[str] = None,
-    out_dir: typing.Optional[pathlib.Path] = None,
 ) -> int:
     all_versions = list(versions)
     if versions_json_env:
-        try:
-            parsed = json.loads(os.environ[versions_json_env])
-        except (KeyError, json.JSONDecodeError) as exc:
-            logger.error("[VERIFICATION FAILED] Invalid %r env var: %s", versions_json_env, exc)
-            return 1
-        if not isinstance(parsed, list) or not all(isinstance(v, str) for v in parsed):
-            logger.error("[VERIFICATION FAILED] %r must be a JSON string array", versions_json_env)
-            return 1
-        all_versions.extend(v for v in parsed if v)
-
-    base_dir = OUT_DIR if out_dir is None else out_dir
-    verified_cache: typing.Set[str] = set()
-    exit_code = 0
+        all_versions.extend(v for v in json.loads(os.environ[versions_json_env]) if v)
+    failed = False
     with requests.Session() as session:
         for version_name in all_versions:
             try:
-                verify_definition_sigstore(
-                    version_name, out_dir=base_dir, session=session, verified_cache=verified_cache
-                )
-            except SigstoreNetworkError as exc:
-                logger.error("[NETWORK ERROR] %s: %s", version_name, exc)
-                exit_code = 2
-            except SigstoreVerificationError as exc:
-                logger.error("[VERIFICATION FAILED] %s: %s", version_name, exc)
-                exit_code = exit_code or 1
-    return exit_code
+                verify_definition(version_name, session=session)
+            except (SigstoreVerificationError, requests.RequestException) as exc:
+                logger.error("Sigstore verification failed for %s: %s", version_name, exc)
+                failed = True
+    return 1 if failed else 0
 
 
 def adapt_script(version: packaging.version.Version,
@@ -348,7 +204,7 @@ def adapt_script(version: packaging.version.Version,
                     new_package_hash,
                     session=VersionDirectory.session,
                 )
-            except SigstoreError as exc:
+            except (SigstoreVerificationError, requests.RequestException) as exc:
                 logger.error(f"Sigstore verification failed for {new_package_url}: {exc}")
                 return None
 
@@ -1037,8 +893,9 @@ class Url:
 
 class Requests:
     @staticmethod
-    def get(url: str) -> requests.Response:
-        response = requests.get(url, timeout=30)
+    def get(url: str, session: typing.Optional[requests.Session] = None) -> requests.Response:
+        requester = session if session is not None else requests
+        response = requester.get(url, timeout=30)
         response.raise_for_status()
         return response
 

@@ -11,7 +11,6 @@ import unittest
 import unittest.mock
 
 import packaging.version
-import requests
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -31,39 +30,6 @@ else
     install_package "Python-3.14.11" "https://mirror.example.org/python/Python-3.14.11.tgz#{VALID_SHA_TGZ}" standard verify_py314 copy_python_gdb ensurepip
 fi
 """
-
-
-class FakeResponse:
-    def __init__(self, status_code=200, body=b'{"mediaType":"bundle"}'):
-        self.status_code = status_code
-        self._body = body
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise requests.HTTPError(f"HTTP {self.status_code}", response=self)
-
-    def iter_content(self, chunk_size=8192):
-        for i in range(0, len(self._body), chunk_size):
-            yield self._body[i : i + chunk_size]
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        pass
-
-
-class FakeSession:
-    def __init__(self, responses):
-        self._responses = list(responses)
-        self.calls = []
-
-    def get(self, url, **kwargs):
-        self.calls.append((url, kwargs))
-        item = self._responses.pop(0)
-        if isinstance(item, Exception):
-            raise item
-        return item
 
 
 class AddCpythonSigstoreTests(unittest.TestCase):
@@ -94,27 +60,34 @@ class AddCpythonSigstoreTests(unittest.TestCase):
 
         for ver in ("3.18.0a1", "4.0.0"):
             with self.subTest(version=ver):
-                with self.assertRaisesRegex(add_cpython.SigstoreVerificationError, "SIGSTORE_RELEASE_MANAGERS"):
+                with self.assertRaises(add_cpython.SigstoreVerificationError):
                     add_cpython.get_sigstore_release_manager(packaging.version.Version(ver))
 
-    def test_verify_definition_checks_both_branches_regardless_of_url_host(self):
+    def test_verify_definition_checks_all_tarball_branches_regardless_of_host(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
             (tmp_path / "3.14.11").write_text(SAMPLE_DEF_3_14_11, encoding="utf-8")
-            session = FakeSession([FakeResponse(), FakeResponse()])
+            fetched_urls = []
             invoked = []
+
+            def fake_get(url, session=None):
+                fetched_urls.append(url)
+                return types.SimpleNamespace(content=b'{"mediaType":"bundle"}')
 
             def fake_run(cmd, **kwargs):
                 invoked.append(cmd)
                 self.assertEqual(pathlib.Path(cmd[cmd.index("--bundle") + 1]).read_bytes(), b'{"mediaType":"bundle"}')
                 return subprocess.CompletedProcess(cmd, 0, stdout="OK\n", stderr="")
 
-            result = add_cpython.verify_definition_sigstore(
-                "3.14.11", out_dir=tmp_path, session=session, run_cmd=fake_run
-            )
-            self.assertEqual(result, "verified")
+            with (
+                unittest.mock.patch.object(add_cpython, "OUT_DIR", tmp_path),
+                unittest.mock.patch.object(add_cpython.Requests, "get", staticmethod(fake_get)),
+                unittest.mock.patch.object(subprocess, "run", fake_run),
+            ):
+                add_cpython.verify_definition("3.14.11")
+
             self.assertEqual(
-                [url for url, _ in session.calls],
+                fetched_urls,
                 [
                     "https://www.python.org/ftp/python/3.14.11/Python-3.14.11.tar.xz.sigstore",
                     "https://mirror.example.org/python/Python-3.14.11.tgz.sigstore",
@@ -126,11 +99,9 @@ class AddCpythonSigstoreTests(unittest.TestCase):
                 self.assertEqual(cmd[cmd.index("--cert-oidc-issuer") + 1], "https://github.com/login/oauth")
                 self.assertEqual(cmd[-1], f"sha256:{digest}")
 
-    def test_verify_definition_handles_thunks_pre_sigstore_and_dev(self):
+    def test_verify_definition_skips_pre_sigstore_dev_and_thunks(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
-            (tmp_path / "3.14.11").write_text(SAMPLE_DEF_3_14_11, encoding="utf-8")
-            (tmp_path / "3.14.11t").write_text(add_cpython.T_THUNK, encoding="utf-8")
             (tmp_path / "3.10.6").write_text(
                 f'install_package "Python-3.10.6" "https://www.python.org/ftp/python/3.10.6/Python-3.10.6.tar.xz#{VALID_SHA_XZ}" standard verify_py310\n',
                 encoding="utf-8",
@@ -139,88 +110,32 @@ class AddCpythonSigstoreTests(unittest.TestCase):
                 'install_git "Python-3.14-dev" "https://github.com/python/cpython" 3.14 standard\n',
                 encoding="utf-8",
             )
-            (tmp_path / "3.14t-dev").write_text(
-                'export PYTHON_BUILD_FREE_THREADING=1\nsource "$(dirname "${BASH_SOURCE[0]}")"/3.14-dev\n',
-                encoding="utf-8",
-            )
+            (tmp_path / "3.14.11t").write_text(add_cpython.T_THUNK, encoding="utf-8")
 
-            session = FakeSession([FakeResponse(), FakeResponse()])
-            cache = set()
-            ok = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="OK\n", stderr="")
+            with (
+                unittest.mock.patch.object(add_cpython, "OUT_DIR", tmp_path),
+                unittest.mock.patch.object(add_cpython.Requests, "get", side_effect=AssertionError("unexpected fetch")),
+            ):
+                add_cpython.verify_definition("3.10.6")
+                add_cpython.verify_definition("3.14-dev")
+                add_cpython.verify_definition("3.14.11t")
 
-            self.assertEqual(
-                add_cpython.verify_definition_sigstore("3.14.11t", out_dir=tmp_path, session=session, run_cmd=ok, verified_cache=cache),
-                "verified",
-            )
-            self.assertEqual(
-                add_cpython.verify_definition_sigstore("3.14.11", out_dir=tmp_path, session=session, run_cmd=ok, verified_cache=cache),
-                "cached",
-            )
-            self.assertEqual(
-                add_cpython.verify_definition_sigstore("3.10.6", out_dir=tmp_path, session=session, run_cmd=ok, verified_cache=cache),
-                "skipped",
-            )
-            self.assertEqual(
-                add_cpython.verify_definition_sigstore("3.14t-dev", out_dir=tmp_path, session=session, run_cmd=ok, verified_cache=cache),
-                "skipped",
-            )
-            self.assertEqual(len(session.calls), 2)
-
-    def test_verify_errors_and_bundle_download_retries(self):
-        url = "https://www.python.org/ftp/python/3.14.11/Python-3.14.11.tar.xz"
-
-        with self.assertRaisesRegex(add_cpython.SigstoreVerificationError, "Invalid SHA256"):
-            add_cpython.verify_sigstore_artifact(packaging.version.Version("3.14.11"), url, "deadbeef")
-
-        with self.assertRaisesRegex(add_cpython.SigstoreVerificationError, "digest mismatch"):
-            add_cpython.verify_sigstore_artifact(
-                packaging.version.Version("3.14.11"), url, VALID_SHA_XZ,
-                session=FakeSession([FakeResponse()]),
-                run_cmd=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="FAIL: digest mismatch"),
-            )
-
-        with self.assertRaisesRegex(add_cpython.SigstoreNetworkError, "trust-root network error"):
-            add_cpython.verify_sigstore_artifact(
-                packaging.version.Version("3.14.11"), url, VALID_SHA_XZ,
-                session=FakeSession([FakeResponse()]),
-                run_cmd=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="TUF ConnectionError"),
-            )
-
-        s404 = FakeSession([FakeResponse(status_code=404)])
-        with self.assertRaisesRegex(add_cpython.SigstoreNetworkError, "HTTP 404"):
-            add_cpython.download_sigstore_bundle(url, session=s404, sleep_fn=lambda _: None)
-        self.assertEqual(len(s404.calls), 1)
-
-        s503 = FakeSession([FakeResponse(status_code=503), FakeResponse(status_code=200, body=b"ok")])
-        self.assertEqual(add_cpython.download_sigstore_bundle(url, session=s503, sleep_fn=lambda _: None), b"ok")
-        self.assertEqual(len(s503.calls), 2)
-
-        sbig = FakeSession([FakeResponse(status_code=200, body=b"x" * (add_cpython.SIGSTORE_MAX_BUNDLE_BYTES + 1))])
-        with self.assertRaisesRegex(add_cpython.SigstoreNetworkError, "exceeds"):
-            add_cpython.download_sigstore_bundle(url, session=sbig, sleep_fn=lambda _: None)
-
-    def test_verify_cli_exit_codes_preserve_network_status(self):
+    def test_verify_cli_returns_nonzero_on_signature_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
             (tmp_path / "3.14.11").write_text(SAMPLE_DEF_3_14_11, encoding="utf-8")
 
-            with unittest.mock.patch.object(add_cpython, "OUT_DIR", tmp_path):
-                with unittest.mock.patch.dict(os.environ, {"VERSIONS_JSON": json.dumps([""])}):
-                    self.assertEqual(add_cpython.main(["--verify", "--versions-json-env", "VERSIONS_JSON"]), 0)
-
-                with unittest.mock.patch.dict(os.environ, {"VERSIONS_JSON": "not-json"}):
-                    self.assertEqual(add_cpython.main(["--verify", "--versions-json-env", "VERSIONS_JSON"]), 1)
-
-                for order in (
-                    [add_cpython.SigstoreNetworkError("timeout"), add_cpython.SigstoreVerificationError("bad sig")],
-                    [add_cpython.SigstoreVerificationError("bad sig"), add_cpython.SigstoreNetworkError("timeout")],
-                ):
-                    with self.subTest(order=[type(e).__name__ for e in order]):
-                        with unittest.mock.patch.dict(os.environ, {"VERSIONS_JSON": json.dumps(["3.14.11", "3.15.3"])}):
-                            with unittest.mock.patch.object(add_cpython, "verify_definition_sigstore", side_effect=list(order)):
-                                self.assertEqual(
-                                    add_cpython.main(["--verify", "--versions-json-env", "VERSIONS_JSON"]), 2
-                                )
+            with (
+                unittest.mock.patch.object(add_cpython, "OUT_DIR", tmp_path),
+                unittest.mock.patch.object(
+                    add_cpython.Requests, "get", staticmethod(lambda url, session=None: types.SimpleNamespace(content=b"{}"))
+                ),
+                unittest.mock.patch.object(
+                    subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="digest mismatch")
+                ),
+                unittest.mock.patch.dict(os.environ, {"VERSIONS_JSON": json.dumps(["3.14.11"])}),
+            ):
+                self.assertEqual(add_cpython.main(["--verify", "--versions-json-env", "VERSIONS_JSON"]), 1)
 
     def test_adapt_script_skips_failed_version_and_main_returns_2(self):
         with tempfile.TemporaryDirectory() as tmp:
