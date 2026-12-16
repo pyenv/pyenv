@@ -168,11 +168,11 @@ jobs:
       matrix:
         python-version: ${{fromJson(needs.discover_modified_scripts.outputs.versions_cpython_only)}}
         os:
-          # - macos-15
+          - macos-15
           - macos-15-intel
-          # - macos-26
-          # - macos-26-intel
-          # - xcode-27
+          - macos-26
+          - macos-26-intel
+          - xcode-27
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
