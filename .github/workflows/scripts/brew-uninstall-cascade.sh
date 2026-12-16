@@ -8,9 +8,9 @@ declare -a packages rdepends
 packages=("$@")
 
 # Have to try one by one, otherwise `brew uses` would only print
-# packages that require them all rather than any of them.
+#  packages that require them all rather than any of them.
 # With --recursive or --include-*, brew uses info from formula rather than install receipt,
-# possibly giving incorrect info if the installation is outdated.
+#  possibly giving incorrect info if the installation is outdated.
 OLDIFS="$IFS"
 brew_uses() {
   package="${1:?}"
