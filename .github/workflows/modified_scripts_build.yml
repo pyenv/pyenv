@@ -189,7 +189,7 @@ jobs:
           HOMEBREW_NO_INSTALL_UPGRADE=1 brew install sqlite3 xz tcl-tk@8 libb2 zstd
       - run: |
           #remove formulae that we're testing without
-          "$GITHUB_WORKSPACE/.github/workflows/scripts/brew-uninstall-cascade.sh" $(brew list | grep -E '^openssl(@|$)') readline
+          "$GITHUB_WORKSPACE/.github/workflows/scripts/brew-uninstall-cascade.sh" $(brew list --formula --full-name | grep -E '(^|/)openssl(@|$)') readline
       - run: |
           #build
           pyenv --debug install ${{ matrix.python-version }} && rc=$? || rc=$?

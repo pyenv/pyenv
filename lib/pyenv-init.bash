@@ -510,7 +510,7 @@ _pyenv_cmd_init() {
           print_path_prepend_shims
           ;;
         zsh )
-          echo 'path=("${(@)path:#"${PYENV_ROOT}/shims"}")'
+          echo 'path=("${(@)path[@]:#"${PYENV_ROOT}/shims"}")'
           print_path_prepend_shims
           ;;
         * )
