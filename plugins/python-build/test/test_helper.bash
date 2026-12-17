@@ -12,6 +12,7 @@ setup() {
   PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   PATH="${BATS_TEST_DIRNAME}/../bin:$PATH"
   PATH="${BATS_TEST_TMPDIR}/bin:$PATH"
+  PATH="${BATS_TEST_TMPDIR}/stubs:$PATH"
   export PATH
 
   # If test specific setup exist, run it
