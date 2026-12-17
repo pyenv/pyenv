@@ -31,6 +31,7 @@ import requests
 import requests_html
 import sortedcontainers
 import tqdm
+from urllib3.util import Retry
 
 logger = logging.getLogger(__name__)
 
@@ -85,34 +86,51 @@ SIGSTORE_MIN_VERSIONS = {
 }
 
 
-def verify_sigstore_artifact(version: packaging.version.Version, url: str, sha256: str) -> None:
-    """Check that the release manager signed the artifact with this SHA256"""
+def verify_sigstore_artifact(url: str, sha256: str, identity: str, oidc_issuer: str) -> None:
+    """Check that the release manager signed the artifact with this SHA256."""
+    logger.info(f"Verifying the Sigstore signature of {url}")
+    with tempfile.TemporaryDirectory() as tmpdir, requests.Session() as session:
+        retries = Retry(total=2, backoff_factor=0.5, status_forcelist=(500, 502, 503, 504),
+                        respect_retry_after_header=False, raise_on_status=False)
+        for scheme in ("https://", "http://"):
+            session.mount(scheme, requests.adapters.HTTPAdapter(max_retries=retries))
+        bundle_path = pathlib.Path(tmpdir, "bundle.sigstore")
+        with Requests.get(url + ".sigstore", session=session, stream=True) as response, \
+                bundle_path.open("wb") as bundle:
+            for chunk in response.iter_content(64 * 1024):
+                if bundle.tell() + len(chunk) > 1024 * 1024:
+                    raise ValueError(f"Sigstore bundle exceeds 1 MiB: {response.url}")
+                bundle.write(chunk)
+        subprocess.check_call((
+            sys.executable, "-m", "sigstore", "verify", "identity",
+            "--bundle", bundle_path,
+            "--cert-identity", identity,
+            "--cert-oidc-issuer", oidc_issuer,
+            "sha256:" + sha256,
+        ), timeout=120)
+
+
+def verify_definition(version: packaging.version.Version, script: typing.Iterable[str]) -> None:
+    """Verify the CPython tarballs in a new or existing build script."""
+    matches = []
+    for line in script:
+        if m := CPYTHON_INSTALL_PACKAGE_RE.match(line):
+            matches.append(m)
+        elif re.match(r'''\s*install_package\s+["']?Python-''', line):
+            raise ValueError(f"Unrecognized Python package in {version}: {line.strip()}")
+    if not matches:
+        raise ValueError(f"{version} is not a CPython release script")
     series = (version.major, version.minor)
-    if series < (3, 7) or version < SIGSTORE_MIN_VERSIONS.get(series, version):
+    first_signed = SIGSTORE_MIN_VERSIONS.get(series)
+    if series < (3, 7) or (first_signed and version < first_signed):
         logger.info(f"Skipping Sigstore verification for pre-Sigstore CPython {version}")
         return
-    identity, oidc_issuer = SIGSTORE_RELEASE_MANAGERS[series]
-    logger.info(f"Verifying the Sigstore signature of {url}")
-    with tempfile.TemporaryDirectory() as tmpdir:
-        bundle_path = pathlib.Path(tmpdir, "bundle.sigstore")
-        bundle_path.write_bytes(Requests.get(url + ".sigstore").content)
-        subprocess.check_call((sys.executable, "-m", "sigstore", "verify", "identity",
-                               "--bundle", bundle_path,
-                               "--cert-identity", identity,
-                               "--cert-oidc-issuer", oidc_issuer,
-                               "sha256:" + sha256))
-
-
-def verify_definition(version_name: str) -> None:
-    """Verify the CPython tarballs in an existing build script"""
-    with (OUT_DIR / version_name).open(encoding='utf-8') as f:
-        matches = [m for line in f if (m := CPYTHON_INSTALL_PACKAGE_RE.match(line))]
-    if not matches:
-        raise ValueError(f"{version_name} is not a CPython release script")
-    version = packaging.version.Version(version_name)
+    identity, issuer = SIGSTORE_RELEASE_MANAGERS[series]
     for m in matches:
+        if m['package'] != f'Python-{version}':
+            raise ValueError(f"Expected Python-{version}, found {m['package']}")
         url, sha256 = m.group('url').split('#')
-        verify_sigstore_artifact(version, url, sha256)
+        verify_sigstore_artifact(url, sha256, identity, issuer)
 
 
 def adapt_script(version: packaging.version.Version,
@@ -136,7 +154,6 @@ def adapt_script(version: packaging.version.Version,
                 return
             new_package_name, new_package_url = matched_download.package_name, matched_download.url
             new_package_hash = Url.sha256_url(new_package_url, VersionDirectory.session)
-            verify_sigstore_artifact(version, new_package_url, new_package_hash)
 
             verify_py_suffix = str(version.major)+str(version.minor)
 
@@ -168,6 +185,9 @@ def adapt_script(version: packaging.version.Version,
 
         result.write(line)
 
+    # Verify the definition as it will be written, including both archive formats.
+    result.seek(0)
+    verify_definition(version, result)
     result_path = OUT_DIR.joinpath(str(version))
     logger.info(f"Writing {result_path}")
     result_path.write_text(result.getvalue(), encoding='utf-8')
@@ -311,7 +331,8 @@ def main():
 
     if Arguments.verify:
         for version_name in Arguments.verify:
-            verify_definition(version_name)
+            with (OUT_DIR / version_name).open(encoding='utf-8') as script:
+                verify_definition(packaging.version.Version(version_name), script)
         return 0
 
     cached_session=requests_html.HTMLSession()
@@ -812,8 +833,8 @@ class Url:
 
 class Requests:
     @staticmethod
-    def get(url: str) -> requests.Response:
-        response = requests.get(url, timeout=30)
+    def get(url: str, *, session=None, stream=False) -> requests.Response:
+        response = (session or requests).get(url, timeout=30, stream=stream)
         response.raise_for_status()
         return response
 
