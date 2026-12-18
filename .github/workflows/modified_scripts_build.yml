@@ -41,9 +41,13 @@ jobs:
             if not match or not os.path.isfile(path):
               continue
             version = match[1] or match[2]
-            # Version names also become shell arguments in the build matrix.
+            # Reject characters that could break unquoted shell expansion,
+            # space-delimited outputs, option parsing ('-...'), or hidden/dot paths.
             if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.+-]*', version):
-              raise ValueError(f"Unexpected version name: {version!r}")
+              raise ValueError(
+                f"Invalid version name {version!r}: must start with an ASCII letter or digit "
+                "and contain only [a-zA-Z0-9_.+-]"
+              )
             versions.add(version)
             if os.path.isfile(f'{definitions}/{version}t'):
               versions.add(version + 't')
@@ -106,11 +110,7 @@ jobs:
       - run: python -m unittest test_add_cpython
         working-directory: plugins/python-build/scripts
       - if: needs.discover_modified_scripts.outputs.versions_cpython_releases
-        env:
-          RELEASES: ${{ needs.discover_modified_scripts.outputs.versions_cpython_releases }}
-        run: |
-          read -r -a versions <<< "$RELEASES"
-          python plugins/python-build/scripts/add_cpython.py --verify "${versions[@]}"
+        run: python plugins/python-build/scripts/add_cpython.py --verify ${{ needs.discover_modified_scripts.outputs.versions_cpython_releases }}
 
   macos_build:
     needs: discover_modified_scripts
