@@ -12,7 +12,7 @@
 #   --definitions    List all built-in definitions
 #   --version        Show version of python-build
 #   -g/--debug       Build a debug version
-#   --strict         Fail if optional Python extension modules are not compiled
+#   --strict         Fail if optional Python extension modules fail to build or import
 #
 
 PYTHON_BUILD_VERSION="2.9.0"
