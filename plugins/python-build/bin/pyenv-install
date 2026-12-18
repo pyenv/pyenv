@@ -20,7 +20,7 @@
 #   -v/--verbose       Verbose mode: print compilation status to stdout
 #   --version          Show version of python-build
 #   -g/--debug         Build a debug version
-#   --strict           Fail if Python extension modules fail to build or import
+#   --strict           Fail if optional Python extension modules are not compiled
 #
 #   Append `:<alias>' to a version to install it under a custom name, so that
 #   several builds of the same version can coexist:

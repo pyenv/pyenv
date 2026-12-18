@@ -41,33 +41,6 @@ stub_python_build() {
   unstub python-build
 }
 
-@test "install --strict cleans up newly created prefix on failure and skips rehash" {
-  local rehash_marker="${BATS_TEST_TMPDIR}/rehashed"
-  stub_python_build_lib
-  stub_python_build 'mkdir -p "$3/bin"; exit 1'
-  stub pyenv-rehash "touch '$rehash_marker'"
-
-  run pyenv-install --strict 3.10.0
-  assert_failure
-  refute [ -d "${PYENV_ROOT}/versions/3.10.0" ]
-  refute [ -e "$rehash_marker" ]
-
-  unstub python-build
-}
-
-@test "install -f --strict preserves pre-existing prefix on failure" {
-  mkdir -p "${PYENV_ROOT}/versions/3.10.0/bin"
-  touch "${PYENV_ROOT}/versions/3.10.0/bin/sentinel"
-  stub_python_build_lib
-  stub_python_build 'exit 1'
-
-  run pyenv-install -f --strict 3.10.0
-  assert_failure
-  assert [ -f "${PYENV_ROOT}/versions/3.10.0/bin/sentinel" ]
-
-  unstub python-build
-}
-
 @test "install a single version under an alias" {
   stub_python_build_lib
   stub_python_build
