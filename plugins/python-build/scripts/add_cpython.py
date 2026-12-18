@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import typing
 import urllib.parse
 
@@ -30,6 +31,7 @@ import requests
 import requests_html
 import sortedcontainers
 import tqdm
+from urllib3.util import Retry
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +55,83 @@ T_THUNK=\
 source "${BASH_SOURCE[0]%t}"
 '''
 
+CPYTHON_INSTALL_PACKAGE_RE = re.compile(
+    r'\s*install_package\s+"(?P<package>Python-\S+)"\s+'
+    r'"(?P<url>\S+)"\s+.*\s+verify_py(?P<verify_py_suffix>\d+)\s+.*$'
+)
+
+# Release managers' identities and OIDC issuers,
+# from https://www.python.org/downloads/metadata/sigstore/
+SIGSTORE_RELEASE_MANAGERS = {
+    (3, 7): ("nad@python.org", "https://github.com/login/oauth"),
+    (3, 8): ("lukasz@langa.pl", "https://github.com/login/oauth"),
+    (3, 9): ("lukasz@langa.pl", "https://github.com/login/oauth"),
+    (3, 10): ("pablogsal@python.org", "https://accounts.google.com"),
+    (3, 11): ("pablogsal@python.org", "https://accounts.google.com"),
+    (3, 12): ("thomas@python.org", "https://accounts.google.com"),
+    (3, 13): ("thomas@python.org", "https://accounts.google.com"),
+    (3, 14): ("hugo@python.org", "https://github.com/login/oauth"),
+    (3, 15): ("hugo@python.org", "https://github.com/login/oauth"),
+    (3, 16): ("savannah@python.org", "https://github.com/login/oauth"),
+    (3, 17): ("savannah@python.org", "https://github.com/login/oauth"),
+}
+
+# The first releases signed with Sigstore. All 3.12+ releases are signed.
+SIGSTORE_MIN_VERSIONS = {
+    (3, 7): packaging.version.Version("3.7.14"),
+    (3, 8): packaging.version.Version("3.8.14"),
+    (3, 9): packaging.version.Version("3.9.14"),
+    (3, 10): packaging.version.Version("3.10.7"),
+    (3, 11): packaging.version.Version("3.11.0"),
+}
+
+
+def verify_sigstore_artifact(url: str, sha256: str, identity: str, oidc_issuer: str) -> None:
+    """Check that the release manager signed the artifact with this SHA256."""
+    logger.info(f"Verifying the Sigstore signature of {url}")
+    with tempfile.TemporaryDirectory() as tmpdir, requests.Session() as session:
+        retries = Retry(total=2, backoff_factor=0.5, status_forcelist=(500, 502, 503, 504),
+                        respect_retry_after_header=False, raise_on_status=False)
+        for scheme in ("https://", "http://"):
+            session.mount(scheme, requests.adapters.HTTPAdapter(max_retries=retries))
+        bundle_path = pathlib.Path(tmpdir, "bundle.sigstore")
+        with Requests.get(url + ".sigstore", session=session, stream=True) as response, \
+                bundle_path.open("wb") as bundle:
+            for chunk in response.iter_content(64 * 1024):
+                if bundle.tell() + len(chunk) > 1024 * 1024:
+                    raise ValueError(f"Sigstore bundle exceeds 1 MiB: {response.url}")
+                bundle.write(chunk)
+        subprocess.check_call((
+            sys.executable, "-m", "sigstore", "verify", "identity",
+            "--bundle", bundle_path,
+            "--cert-identity", identity,
+            "--cert-oidc-issuer", oidc_issuer,
+            "sha256:" + sha256,
+        ), timeout=120)
+
+
+def verify_definition(version: packaging.version.Version, script: typing.Iterable[str]) -> None:
+    """Verify the CPython tarballs in a new or existing build script."""
+    matches = []
+    for line in script:
+        if m := CPYTHON_INSTALL_PACKAGE_RE.match(line):
+            matches.append(m)
+        elif re.match(r'''\s*install_package\s+["']?Python-''', line):
+            raise ValueError(f"Unrecognized Python package in {version}: {line.strip()}")
+    if not matches:
+        raise ValueError(f"{version} is not a CPython release script")
+    series = (version.major, version.minor)
+    first_signed = SIGSTORE_MIN_VERSIONS.get(series)
+    if series < (3, 7) or (first_signed and version < first_signed):
+        logger.info(f"Skipping Sigstore verification for pre-Sigstore CPython {version}")
+        return
+    identity, issuer = SIGSTORE_RELEASE_MANAGERS[series]
+    for m in matches:
+        if m['package'] != f'Python-{version}':
+            raise ValueError(f"Expected Python-{version}, found {m['package']}")
+        url, sha256 = m.group('url').split('#')
+        verify_sigstore_artifact(url, sha256, identity, issuer)
+
 
 def adapt_script(version: packaging.version.Version,
                  previous_version: packaging.version.Version) -> typing.Union[pathlib.Path, None]:
@@ -63,9 +142,7 @@ def adapt_script(version: packaging.version.Version,
         script = f.readlines()
     result = io.StringIO()
     for line in script:
-        if m:=re.match(r'\s*install_package\s+"(?P<package>Python-\S+)"\s+'
-                       r'"(?P<url>\S+)"\s+.*\s+verify_py(?P<verify_py_suffix>\d+)\s+.*$',
-                       line):
+        if m:=CPYTHON_INSTALL_PACKAGE_RE.match(line):
             existing_url_path = urllib.parse.urlparse(m.group('url')).path
             try:
                 matched_download = more_itertools.one(
@@ -108,6 +185,9 @@ def adapt_script(version: packaging.version.Version,
 
         result.write(line)
 
+    # Verify the definition as it will be written, including both archive formats.
+    result.seek(0)
+    verify_definition(version, result)
     result_path = OUT_DIR.joinpath(str(version))
     logger.info(f"Writing {result_path}")
     result_path.write_text(result.getvalue(), encoding='utf-8')
@@ -249,6 +329,12 @@ def main():
     Arguments = parse_args()
     logging.basicConfig(level=logging.DEBUG if Arguments.verbose else logging.INFO)
 
+    if Arguments.verify:
+        for version_name in Arguments.verify:
+            with (OUT_DIR / version_name).open(encoding='utf-8') as script:
+                verify_definition(packaging.version.Version(version_name), script)
+        return 0
+
     cached_session=requests_html.HTMLSession()
     global VersionDirectory
     VersionDirectory = _VersionDirectory(cached_session)
@@ -315,6 +401,10 @@ def parse_args():
     parser.add_argument(
         "-v", "--verbose", action="store_true", default=0,
         help="Increase verbosity of logging",
+    )
+    parser.add_argument(
+        "--verify", nargs="+", metavar="VERSION",
+        help="Verify the Sigstore signatures in these existing build scripts instead of adding versions",
     )
     parsed = parser.parse_args()
     return parsed
@@ -743,8 +833,8 @@ class Url:
 
 class Requests:
     @staticmethod
-    def get(url: str) -> requests.Response:
-        response = requests.get(url, timeout=30)
+    def get(url: str, *, session=None, stream=False) -> requests.Response:
+        response = (session or requests).get(url, timeout=30, stream=stream)
         response.raise_for_status()
         return response
 

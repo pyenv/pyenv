@@ -10,41 +10,50 @@ jobs:
     outputs:
       versions: ${{steps.modified-versions.outputs.versions}}
       versions_cpython_only: ${{steps.modified-versions.outputs.versions_cpython_only}}
+      versions_cpython_releases: ${{steps.modified-versions.outputs.versions_cpython_releases}}
+      check_cpython: ${{steps.modified-versions.outputs.check_cpython}}
       versions_macos_build_exclude: ${{steps.modified-versions.outputs.versions_macos_build_exclude}}
     steps:
       - uses: actions/checkout@v7
       - run: git fetch origin "$GITHUB_BASE_REF"
-      - shell: bash
-        run: >
-          versions=$(git diff "origin/$GITHUB_BASE_REF" --name-only -z
-          | perl -ne 'BEGIN {$\="\n";$/="\0";} chomp;
-            if (/^(plugins\/python-build\/share\/python-build\/)(?:([^\/]+)|patches\/([^\/]+)\/.*)$/ and -e $& )
-                {
-                  print $2.$3;
-                  if ( -e $1.$2.$3.t ) { print $2.$3.t; }
-                }' \
-          | sort -u);
-          EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64);
-          echo "versions<<$EOF" >> $GITHUB_ENV;
-          echo "$versions" >> $GITHUB_ENV;
-          echo "$EOF" >> $GITHUB_ENV;
-
-          versions_cpython_only=$(grep -Ee '^[[:digit:]]' <<<"$versions")
-          EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64);
-          echo "versions_cpython_only<<$EOF" >> $GITHUB_ENV;
-          echo "$versions_cpython_only" >> $GITHUB_ENV;
-          echo "$EOF" >> $GITHUB_ENV;
       - run: pip install packaging
-      - name: Build exclusions JSON
+      - name: Find modified versions and build exclusions
+        id: modified-versions
         shell: python
         run: |
-          import os
           import json
-          import random
+          import os
           import re
           import subprocess
 
           import packaging.version
+
+          changed = subprocess.check_output(
+            ['git', 'diff', '--name-only', '-z', 'origin/' + os.environ['GITHUB_BASE_REF']],
+            text=True,
+          ).split('\0')
+
+          definitions = 'plugins/python-build/share/python-build'
+          versions = set()
+          for path in changed:
+            # A definition or a patch under patches/<version>/.
+            match = re.fullmatch(rf'{definitions}/(?:([^/]+)|patches/([^/]+)/.+)', path)
+            if not match or not os.path.isfile(path):
+              continue
+            version = match[1] or match[2]
+            # Reject characters that could break unquoted shell expansion,
+            # space-delimited outputs, option parsing ('-...'), or hidden/dot paths.
+            if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.+-]*', version):
+              raise ValueError(
+                f"Unexpected CPython version name: {version!r}. The CI logic only supports names that can be used in shell without quoting"
+              )
+            versions.add(version)
+            if os.path.isfile(f'{definitions}/{version}t'):
+              versions.add(version + 't')
+
+          versions = sorted(versions)
+          cpython = [v for v in versions if v[0].isdigit()]
+          releases = [v for v in cpython if not v.endswith(('-dev', 't'))]
 
           result=[]
           def exclude_macos_intel(result, python_version):
@@ -52,7 +61,7 @@ jobs:
             result.append({'os':'macos-26-intel','python-version':python_version})
 
 
-          for line in os.environ['versions'].splitlines():
+          for line in versions:
             if m:=re.match(r'miniconda3-\d+\.\d+-(\d+\.\d+\.\d+)', line):
               version = packaging.version.Version(m.group(1))
 
@@ -75,21 +84,36 @@ jobs:
                 exclude_macos_intel(result, line)
 
 
-          EOF = str(random.getrandbits(15*8))
+          check_inputs = {
+            'plugins/python-build/scripts/add_cpython.py',
+            'plugins/python-build/scripts/test_add_cpython.py',
+            'plugins/python-build/scripts/requirements.txt',
+            '.github/actions/setup-python-build-scripts/action.yml',
+            '.github/workflows/modified_scripts_build.yml',
+          }
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+            print('versions=' + json.dumps(versions), file=f)
+            print('versions_cpython_only=' + json.dumps(cpython), file=f)
+            print('versions_cpython_releases=' + ' '.join(releases), file=f)
+            print('versions_macos_build_exclude=' + json.dumps(result), file=f)
+            if releases or check_inputs.intersection(changed):
+              print('check_cpython=true', file=f)
 
-          with open(os.environ['GITHUB_ENV'],'w') as f:
-            f.write(f"versions_macos_build_exclude_json<<{EOF}\n")
-            json.dump(result, f)
-            f.write(f'\n{EOF}\n')
+  verify_cpython_sigstore:
+    needs: discover_modified_scripts
+    if: needs.discover_modified_scripts.outputs.check_cpython == 'true'
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-build-scripts
+      - run: python -m unittest test_add_cpython
+        working-directory: plugins/python-build/scripts
+      - if: needs.discover_modified_scripts.outputs.versions_cpython_releases
+        run: python plugins/python-build/scripts/add_cpython.py --verify ${{ needs.discover_modified_scripts.outputs.versions_cpython_releases }}
 
-      - id: modified-versions
-        run: |
-          echo "versions=`echo "${{ env.versions }}" | jq -R . | jq -sc .`" >> $GITHUB_OUTPUT
-          echo "versions_cpython_only=`echo "${{ env.versions_cpython_only }}" | jq -R . | jq -sc .`" >> $GITHUB_OUTPUT
-          echo 'versions_macos_build_exclude=${{ env.versions_macos_build_exclude_json }}' >> $GITHUB_OUTPUT
   macos_build:
     needs: discover_modified_scripts
-    if: needs.discover_modified_scripts.outputs.versions != '[""]'
+    if: needs.discover_modified_scripts.outputs.versions != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -162,7 +186,7 @@ jobs:
 
   macos_build_bundled_dependencies:
     needs: discover_modified_scripts
-    if: needs.discover_modified_scripts.outputs.versions_cpython_only != '[""]'
+    if: needs.discover_modified_scripts.outputs.versions_cpython_only != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -214,7 +238,7 @@ jobs:
 
   ubuntu_build:
     needs: discover_modified_scripts
-    if: needs.discover_modified_scripts.outputs.versions != '[""]'
+    if: needs.discover_modified_scripts.outputs.versions != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -283,7 +307,7 @@ jobs:
           rm -f "$(pyenv root)"/shims/*
   ubuntu_build_tar_gz:
     needs: discover_modified_scripts
-    if: needs.discover_modified_scripts.outputs.versions_cpython_only != '[""]'
+    if: needs.discover_modified_scripts.outputs.versions_cpython_only != '[]'
     strategy:
       fail-fast: false
       matrix:

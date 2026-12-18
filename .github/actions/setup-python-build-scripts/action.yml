@@ -1,0 +1,12 @@
+name: Set up python-build scripts
+description: Install Python and the dependencies for updating and checking build definitions.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3'
+        cache: pip
+        cache-dependency-path: plugins/python-build/scripts/requirements.txt
+    - shell: bash
+      run: python -m pip install -r plugins/python-build/scripts/requirements.txt
