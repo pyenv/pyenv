@@ -242,7 +242,7 @@ Example usage:
 $ pyenv install --patch 2.7.10 < /path/to/python.patch
 
 # applying a patch from HTTP
-$ pyenv install --patch 2.7.10 < <(curl -sSL http://git.io/python.patch)
+$ pyenv install --patch 2.7.10 < <(curl -sSL https://example.com/python.patch)
 
 # applying multiple patches
 $ cat fix1.patch fix2.patch | pyenv install --patch 2.7.10
