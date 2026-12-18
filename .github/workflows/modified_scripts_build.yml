@@ -45,8 +45,7 @@ jobs:
             # space-delimited outputs, option parsing ('-...'), or hidden/dot paths.
             if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.+-]*', version):
               raise ValueError(
-                f"Invalid version name {version!r}: must start with an ASCII letter or digit "
-                "and contain only [a-zA-Z0-9_.+-]"
+                f"Unexpected CPython version name: {version!r}. The CI logic only supports names that can be used in shell without quoting"
               )
             versions.add(version)
             if os.path.isfile(f'{definitions}/{version}t'):
