@@ -208,14 +208,25 @@ shopt -s nullglob
 # executables.
 create_prototype_shim
 executables="$(pyenv-versions --executables)"
-set -f
-make_shims $executables
-set +f
 
-# Allow plugins to register shims.
 OLDIFS="$IFS"
 IFS=$'\n' scripts=(`pyenv-hooks rehash`)
 IFS="$OLDIFS"
+
+# Let the built-in Conda hook filter out excluded commands before
+# installing their shims. Don't move it past an earlier hook, which
+# may need the unfiltered shims.
+if [[ -n ${_PYENV_INSTALL_PREFIX:-} &&
+      ${scripts[0]:-} == "${_PYENV_INSTALL_PREFIX}/pyenv.d/rehash/conda.bash" ]]; then
+  source "${scripts[0]}"
+  unset 'scripts[0]'
+fi
+
+set -f
+initial_shims=1 make_shims $executables
+set +f
+
+# Allow plugins to register shims.
 # bash < 4.4 (incl. macOS's 3.2) treats an empty array as unbound under set -u,
 # and hooks are third-party code, so relax nounset while sourcing them
 set +u

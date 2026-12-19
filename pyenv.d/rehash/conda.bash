@@ -45,6 +45,10 @@ if conda_exists; then
       shim="${file##*/}"
       if ! conda_shim "${shim}" 1>&2; then
         register_shim "$shim"
+      elif [[ -n ${initial_shims:-} && ( -f "$SHIM_PATH/$shim" || -L "$SHIM_PATH/$shim" ) ]]; then
+        # Remove a leftover shim before a later hook can run it. A hook
+        # may then register and customize this name itself.
+        command -p rm -f "$SHIM_PATH/$shim"
       fi
     done
   }
@@ -55,7 +59,8 @@ if conda_exists; then
       # does not affect "${!var[@]}"
       for shim in "${!registered_shims[@]}"; do
         if conda_shim "${shim}" 1>&2; then
-          unset registered_shims[$shim]
+          # Keep '[' (a coreutils command) out of the subscript syntax.
+          unset 'registered_shims[$shim]'
         fi
       done
     else
