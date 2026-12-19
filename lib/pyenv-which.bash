@@ -28,7 +28,7 @@ _pyenv_cmd_which() {
   done
 
 
-  remove_from_path() {
+  _pyenv_remove_from_path() {
     local -a paths_to_remove
     IFS=: read -r -a paths_to_remove <<< "$1"
     local path_to_remove path_before
@@ -70,7 +70,7 @@ _pyenv_cmd_which() {
       if [ -n "${!NR_CUSTOM_SHIM_PATHS:-}" ]; then
         custom_shims=":${!NR_CUSTOM_SHIM_PATHS}"
       fi
-      SEARCH_PATH="$(remove_from_path "${PYENV_ROOT}/shims${custom_shims}")"
+      SEARCH_PATH="$(_pyenv_remove_from_path "${PYENV_ROOT}/shims${custom_shims}")"
       PYENV_COMMAND_PATH="$(PATH="$SEARCH_PATH" command -v "$PYENV_COMMAND" || true)"
     else
       if [[ -n $version && -d ${PYENV_ROOT}/versions/${version} ]]; then

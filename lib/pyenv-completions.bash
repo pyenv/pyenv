@@ -12,7 +12,10 @@ _pyenv_cmd_completions() {
     _pyenv_exec commands
   fi
 
-  COMMAND_PATH="$(command -v "pyenv-$COMMAND" || command -v "pyenv-sh-$COMMAND")"
+  if ! COMMAND_PATH="$(command -v "pyenv-$COMMAND")"; then
+    COMMAND="sh-$COMMAND"
+    COMMAND_PATH="$(command -v "pyenv-$COMMAND")"
+  fi
 
   # --help is provided automatically
   echo --help
@@ -20,7 +23,7 @@ _pyenv_cmd_completions() {
   if grep -iE "^([#%]|--|//) provide pyenv completions" "$COMMAND_PATH" >/dev/null; then
     shift
     if _pyenv_is_own_cmd "$COMMAND"; then
-      _pyenv_exec "$COMMAND" --complete "$@"
+      _pyenv_exec_own "$COMMAND" --complete "$@"
     fi
     exec "$COMMAND_PATH" --complete "$@"
   fi

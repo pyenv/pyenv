@@ -14,7 +14,7 @@ _pyenv_cmd_whence() {
     print_paths=
   fi
 
-  whence() {
+  _pyenv_whence_list() {
     local command="$1"
     _pyenv_exec versions --bare | while read -r version; do
       # No need for a full `pyenv prefix` call:
@@ -32,6 +32,6 @@ _pyenv_cmd_whence() {
     exit 1
   fi
 
-  result="$(whence "$PYENV_COMMAND")"
+  result="$(_pyenv_whence_list "$PYENV_COMMAND")"
   [ -n "$result" ] && echo "$result"
 }

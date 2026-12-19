@@ -18,6 +18,6 @@ _pyenv_cmd_version_origin() {
   elif [[ -n ${PYENV_VERSION:-} ]]; then
     echo "PYENV_VERSION environment variable"
   else
-    _pyenv_run version-file
+    _pyenv_exec version-file
   fi
 }

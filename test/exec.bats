@@ -263,7 +263,7 @@ exit 0
   assert_success "v34:3.4"
 }
 
-# A copy of pyenv whose scripts log their name to $PYENV_TEST_TRACE when launched
+# A copy of pyenv whose scripts log whether they were launched or sourced to $PYENV_TEST_TRACE
 create_traced_copy() {
   local copy="${PYENV_TEST_DIR}/pyenv-copy" script
   mkdir -p "$copy"
@@ -271,7 +271,7 @@ create_traced_copy() {
   for script in "$copy/libexec"/pyenv*; do
     [ -f "$script" ] && [ -x "$script" ] || continue
     [[ "$script" == *.dylib ]] && continue
-    awk 'NR==1 {print; print "[ -n \"${PYENV_TEST_TRACE:-}\" ] && [ \"${BASH_SOURCE[0]}\" = \"$0\" ] && echo \"${0##*/}\" >> \"$PYENV_TEST_TRACE\""; next} {print}' \
+    awk 'NR==1 {print; print "if [ -n \"${PYENV_TEST_TRACE:-}\" ]; then if [ \"${BASH_SOURCE[0]}\" = \"$0\" ]; then echo \"launched:${0##*/}\"; else echo \"sourced:${BASH_SOURCE[0]##*/}\"; fi >> \"$PYENV_TEST_TRACE\"; fi"; next} {print}' \
       "$script" > "$script.tmp"
     mv "$script.tmp" "$script"
     chmod +x "$script"
@@ -291,7 +291,7 @@ create_traced_copy() {
   assert_success "ok:-c pass"
 
   run cat "$trace_log"
-  assert_success "pyenv"
+  assert_success "launched:pyenv"
 }
 
 @test "a shim launches no pyenv script" {
@@ -304,12 +304,12 @@ create_traced_copy() {
   echo "3.12" > "${PYENV_ROOT}/version"
   PATH="$copy/libexec:$PATH" run pyenv rehash
   assert_success
-  run grep -Fx "  source \"$copy/libexec/pyenv\" exec \"\$program\" \"\$@\"" "${PYENV_ROOT}/shims/python3"
-  assert_success
 
   PYENV_TEST_TRACE="$trace_log" run "${PYENV_ROOT}/shims/python3" -c pass
   assert_success "ok:-c pass"
-  assert [ ! -e "$trace_log" ]
+
+  run cat "$trace_log"
+  assert_success "sourced:pyenv"
 }
 
 @test "a shim launches a pyenv without lib/" {
@@ -326,4 +326,40 @@ create_traced_copy() {
 
   run "${PYENV_ROOT}/shims/python3" -c pass
   assert_success "launched:exec python3 -c pass"
+}
+
+@test "wrapper invoked by relative path stays in-process after a hook changes directory" {
+  local copy="${PYENV_TEST_DIR}/pyenv-copy"
+  local trace_log="${PYENV_TEST_DIR}/trace.log"
+  create_traced_copy
+
+  create_alt_executable_in_version "3.12.4" "python3" 'echo "ok:$PYTHONHOME"'
+  mkdir -p "$PYENV_ROOT"
+  echo "3.12.4" > "${PYENV_ROOT}/version"
+  create_hook exec chdir.bash <<<'cd "$PYENV_TEST_DIR"'
+
+  cd "$copy"
+  PYENV_TEST_TRACE="$trace_log" PATH="$copy/libexec:$PATH" run ./libexec/pyenv-exec -N python3
+  assert_success "ok:${PYENV_ROOT}/versions/3.12.4"
+
+  run cat "$trace_log"
+  assert_success "launched:pyenv-exec"
+}
+
+@test "a shim does not leak internal variables or helpers into hooks" {
+  create_alt_executable_in_version "3.12.4" "python3" 'echo ok'
+  mkdir -p "${PYENV_ROOT}/plugins/sample/bin" "${PYENV_ROOT}/plugins/sample/etc/pyenv.d"
+  echo "3.12.4" > "${PYENV_ROOT}/version"
+  create_hook exec check-vars.bash <<'SH'
+printf 'vars=%s fns=%s\n' \
+  "${program+program}${SHIM_PATH+SHIM_PATH}${_pyenv_command+_pyenv_command}${_pyenv_command_path+_pyenv_command_path}${_pyenv_readlink+_pyenv_readlink}${_pyenv_plugin_bin+_pyenv_plugin_bin}${_pyenv_plugin_hook+_pyenv_plugin_hook}" \
+  "$(type -t _pyenv_abort _pyenv_abs_dirname _pyenv_resolve_link abort abs_dirname resolve_link || true)"
+SH
+  pyenv-rehash
+
+  PYENV_HOOK_PATH= run "${PYENV_ROOT}/shims/python3"
+  assert_success <<OUT
+vars= fns=
+ok
+OUT
 }

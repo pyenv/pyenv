@@ -17,7 +17,11 @@ _pyenv_cmd_hooks() {
     exit 1
   fi
 
-  if ! enable -f "$_PYENV_LIB_LIBEXEC_DIR"/pyenv-realpath.dylib realpath 2>/dev/null; then
+  if enable -f "$_PYENV_LIB_LIBEXEC_DIR"/pyenv-realpath.dylib realpath 2>/dev/null; then
+    _pyenv_hooks_realpath() {
+      builtin realpath "$1"
+    }
+  else
     if [ -n "${PYENV_NATIVE_EXT:-}" ]; then
       echo "pyenv: failed to load \`realpath' builtin" >&2
       exit 1
@@ -31,11 +35,11 @@ _pyenv_cmd_hooks() {
       exit 1
     fi
 
-    resolve_link() {
+    _pyenv_hooks_resolve_link() {
       "$READLINK" "$1"
     }
 
-    realpath() {
+    _pyenv_hooks_realpath() {
       local path="$1"
       local name
       # Use a subshell to avoid changing the current path
@@ -45,7 +49,7 @@ _pyenv_cmd_hooks() {
         [ "$name" = "$path" ] || cd "${path%/*}"
         # Only a symlink needs resolving; this saves running readlink
         if [ -L "$name" ]; then
-          path="$(resolve_link "$name" || true)"
+          path="$(_pyenv_hooks_resolve_link "$name" || true)"
         else
           path=
         fi
@@ -62,7 +66,7 @@ _pyenv_cmd_hooks() {
   # Bash < 4.4 treats an empty array as unset with -u
   for path in "${hook_paths[@]+"${hook_paths[@]}"}"; do
     for script in "$path/$PYENV_COMMAND"/*.bash; do
-      realpath "$script"
+      _pyenv_hooks_realpath "$script"
     done
   done
   shopt -u nullglob

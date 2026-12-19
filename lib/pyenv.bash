@@ -23,26 +23,33 @@
 # They run the subcommand in a subshell that starts like a new script would
 # (see `_pyenv_reset_state'), or launch `pyenv-<name>' if something other than
 # pyenv's own libexec/pyenv-<name> comes first in PATH (a plugin or a test
-# stub). A few subcommands also have a function `_pyenv_<name>' that sets
-# _pyenv_result and returns rather than printing and exiting, which
-# _pyenv_capture calls without a subshell.
+# stub). A few subcommands also provide no-subshell fast paths
+# (`_pyenv_version_file' and `_pyenv_version_file_read', which set
+# _pyenv_result for _pyenv_capture, and `_pyenv_versions_installed'). These
+# bypass `_pyenv_reset_state', so callers must not invoke them after changing
+# unexported `PYENV_*' variables or `shopt' options.
 #
 # Never call them where Bash ignores `set -e' (in the condition of `if',
 # `while' or `until', on the left of `&&' or `||', or after `!'): Bash then
 # ignores it in all of the subcommand, even in a subshell, and only a new
 # process would undo that. Use _pyenv_try or _pyenv_capture there and check
-# _pyenv_status. test/lib.bats checks for this.
+# _pyenv_status.
 
 if declare -F _pyenv_main >/dev/null; then
   return 0
 fi
 
-_PYENV_LIB_DIR="${BASH_SOURCE[0]%/*}"
-_PYENV_LIB_LIBEXEC_DIR="${_PYENV_LIB_DIR%/*}/libexec"
+case "${BASH_SOURCE[0]}" in
+  /*) _PYENV_LIB_DIR="${BASH_SOURCE[0]%/*}" ;;
+  */*) _PYENV_LIB_DIR="${PWD%/}/${BASH_SOURCE[0]%/*}" ;;
+  *) _PYENV_LIB_DIR="$PWD" ;;
+esac
+_PYENV_LIB_LIBEXEC_DIR="${_PYENV_LIB_DIR}/../libexec"
 
 # Whether `pyenv-<name>' as found in PATH is this pyenv's own libexec/pyenv-<name>
 # with an implementation in lib/.
 _pyenv_is_own_cmd() {
+  [ -n "${PATH:-}" ] || return 1
   local file="pyenv-$1" path="${PATH}:" dir
   [ -f "$_PYENV_LIB_DIR/$file.bash" ] || return 1
   while [ -n "$path" ]; do
@@ -74,9 +81,13 @@ _pyenv_load() {
 # (Subcommands assign their other variables before use.) Only call this where
 # the shell exits afterwards.
 _pyenv_reset_state() {
+  if [[ $- == *x* ]]; then
+    { set +x; } 2>/dev/null
+  fi
+  set +a +u # names may be declared without a value; don't export assignments below
+  shopt -u nullglob dotglob extglob failglob nocaseglob nocasematch
   local _pyenv_name
   IFS=$' \t\n'
-  set +u # names may be declared without a value
   for _pyenv_name in ${!PYENV*} ${!_PYENV*}; do
     case "$_pyenv_name" in
     _PYENV_LIB_* ) continue ;;
@@ -89,10 +100,11 @@ _pyenv_reset_state() {
     fi
     unset -v "$_pyenv_name" 2>/dev/null || true # fails if read-only
   done >/dev/null
-  set +f +C -euo pipefail
-  shopt -u nullglob dotglob extglob failglob nocaseglob nocasematch
+  set +f +C +a -euo pipefail
   if [ -n "${PYENV_DEBUG:-}" ]; then
     set -x
+  else
+    set +x
   fi
 }
 
@@ -106,10 +118,10 @@ _pyenv_main() {
 
 # Run this pyenv's own subcommand in the current subshell, then exit it.
 _pyenv_exec_own() {
+  _pyenv_reset_state
   _pyenv_load "$1" || exit
   local _pyenv_fn="_pyenv_cmd_${1//[^A-Za-z0-9_]/_}"
   shift
-  _pyenv_reset_state
   "$_pyenv_fn" "$@"
   exit
 }
@@ -144,15 +156,25 @@ _pyenv_try() {
 _pyenv_capture() {
   local _pyenv_var="$1" _pyenv_fn="_pyenv_${2//[^A-Za-z0-9_]/_}" _pyenv_result=
   shift
-  if _pyenv_is_own_cmd "$1" && _pyenv_load "$1" && declare -F "$_pyenv_fn" >/dev/null; then
+  if _pyenv_is_own_cmd "$1"; then
+    _pyenv_load "$1" || { _pyenv_status=$?; printf -v "$_pyenv_var" '%s' ""; return "$_pyenv_status"; }
+    if declare -F "$_pyenv_fn" >/dev/null; then
+      shift
+      set +e
+      "$_pyenv_fn" "$@"
+      _pyenv_status=$?
+      set -e
+    else
+      set +e
+      _pyenv_result="$(_pyenv_exec_own "$@")"
+      _pyenv_status=$?
+      set -e
+    fi
+  else
+    local _pyenv_cmd="pyenv-$1"
     shift
     set +e
-    "$_pyenv_fn" "$@"
-    _pyenv_status=$?
-    set -e
-  else
-    set +e
-    _pyenv_result="$(_pyenv_exec "$@")"
+    _pyenv_result="$(exec "$_pyenv_cmd" "$@")"
     _pyenv_status=$?
     set -e
   fi
@@ -163,22 +185,36 @@ _pyenv_capture() {
 # as `pyenv-hooks <name>' lists them. Saves running `pyenv-hooks' when it
 # wouldn't find any.
 _pyenv_get_hooks() {
-  local _pyenv_dirs="${PYENV_HOOK_PATH:-}:" _pyenv_dir _pyenv_out _pyenv_found=
+  local _pyenv_dirs _pyenv_dir _pyenv_out _pyenv_found= _pyenv_status
   _pyenv_hooks=()
-  if _pyenv_is_own_cmd hooks && [ -z "${PYENV_NATIVE_EXT:-}" ]; then
-    while [ -n "$_pyenv_dirs" ]; do
-      _pyenv_dir="${_pyenv_dirs%%:*}"
-      _pyenv_dirs="${_pyenv_dirs#*:}"
-      for _pyenv_out in "$_pyenv_dir/$1"/*.bash; do
-        if [ -e "$_pyenv_out" ] || [ -L "$_pyenv_out" ]; then
-          _pyenv_found=1
-          break 2
-        fi
+  if _pyenv_is_own_cmd hooks; then
+    if [ -z "${PYENV_NATIVE_EXT:-}" ]; then
+      [ -n "${PYENV_HOOK_PATH:-}" ] || return 0
+      _pyenv_dirs="${PYENV_HOOK_PATH}:"
+      while [ -n "$_pyenv_dirs" ]; do
+        _pyenv_dir="${_pyenv_dirs%%:*}"
+        _pyenv_dirs="${_pyenv_dirs#*:}"
+        [ -n "$_pyenv_dir" ] || continue
+        for _pyenv_out in "$_pyenv_dir/$1"/*.bash; do
+          if [ -e "$_pyenv_out" ] || [ -L "$_pyenv_out" ]; then
+            _pyenv_found=1
+            break 2
+          fi
+        done
       done
-    done
-    [ -n "$_pyenv_found" ] || return 0
+      [ -n "$_pyenv_found" ] || return 0
+    fi
+    _pyenv_load hooks || return
+    set +e
+    _pyenv_out="$(_pyenv_exec_own hooks "$1")"
+    _pyenv_status=$?
+    set -e
+  else
+    set +e
+    _pyenv_out="$(exec pyenv-hooks "$1")"
+    _pyenv_status=$?
+    set -e
   fi
-  _pyenv_capture _pyenv_out hooks "$1"
   [ "$_pyenv_status" -eq 0 ] || return "$_pyenv_status"
   local IFS=$'\n'
   _pyenv_hooks=($_pyenv_out)
