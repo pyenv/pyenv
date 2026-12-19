@@ -37,7 +37,7 @@ _pyenv_cmd_version_name() {
     exit
   fi
 
-  version_exists() {
+  _pyenv_version_exists() {
     local version="$1"
     [ -d "${PYENV_ROOT}/versions/${version}" ]
   }
@@ -54,10 +54,10 @@ _pyenv_cmd_version_name() {
       # Remove the explicit 'python-' prefix from versions like 'python-3.12'.
       normalised_version="${version#python-}"
       [[ $version != "${normalised_version}" ]] && normalization_done=1
-      if [[ $version == "system" ]] || version_exists "${normalised_version}" ; then
+      if [[ $version == "system" ]] || _pyenv_version_exists "${normalised_version}" ; then
         versions+=("${normalised_version}")
         continue
-      elif [[ -n $normalization_done ]] && version_exists "${version}"; then
+      elif [[ -n $normalization_done ]] && _pyenv_version_exists "${version}"; then
         versions+=("${version}")
         continue
       fi

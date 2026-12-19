@@ -1,24 +1,24 @@
 # The `pyenv version-file-read' subcommand. See lib/pyenv.bash.
 
+_pyenv_is_version_safe() {
+  # As needed, check that the constructed path exists as a child path of PYENV_ROOT/versions
+  local version="$1"
+  if [[ "$version" == ".." || "$version" == */* ]]; then
+    # Sanity check the value of version to prevent malicious path-traversal
+    (
+      cd "$PYENV_ROOT/versions/$version" &>/dev/null || exit 1
+      [[ "$PWD" == "$PYENV_ROOT/versions/"* ]]
+    )
+    return $?
+  else
+    return 0
+  fi
+}
+
 # Set _pyenv_result to what `pyenv version-file-read <file>' prints (without
 # the newline) and return its exit status.
 _pyenv_version_file_read() {
   local VERSION_FILE="${1:-}" IFS=$' \t\n\r' version sep=
-
-  _pyenv_is_version_safe() {
-    # As needed, check that the constructed path exists as a child path of PYENV_ROOT/versions
-    local version="$1"
-    if [[ "$version" == ".." || "$version" == */* ]]; then
-      # Sanity check the value of version to prevent malicious path-traversal
-      (
-        cd "$PYENV_ROOT/versions/$version" &>/dev/null || exit 1
-        [[ "$PWD" == "$PYENV_ROOT/versions/"* ]]
-      )
-      return $?
-    else
-      return 0
-    fi
-  }
 
   _pyenv_result=
   if [ -s "$VERSION_FILE" ]; then
@@ -46,5 +46,5 @@ _pyenv_version_file_read() {
 _pyenv_cmd_version_file_read() {
   local _pyenv_result
   _pyenv_version_file_read "$@" || exit
-  echo "$_pyenv_result"
+  printf '%s\n' "$_pyenv_result"
 }

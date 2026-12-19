@@ -3,7 +3,7 @@
 # Usage: pyenv commands [--sh|--no-sh]
 
 set -euo pipefail
-[[ -n "${PYENV_DEBUG:-}" ]] && set -x
+[ -n "${PYENV_DEBUG:-}" ] && set -x
 
 # Provide pyenv completions
 source "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}../lib/pyenv.bash"

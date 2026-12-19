@@ -11,7 +11,7 @@ _pyenv_cmd_global() {
   PYENV_VERSION_FILE="${PYENV_ROOT}/version"
 
   if ((${#versions[@]})); then
-    _pyenv_run version-file-write "$PYENV_VERSION_FILE" "${versions[@]}"
+    _pyenv_exec version-file-write "$PYENV_VERSION_FILE" "${versions[@]}"
   else
     OLDIFS="$IFS"
     # VAR=() of unquoted value does glob expansion (against the current dir's contents) after IFS-splitting

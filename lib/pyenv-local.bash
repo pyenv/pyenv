@@ -113,5 +113,5 @@ _pyenv_cmd_local() {
     fi
   done
 
-  _pyenv_run version-file-write ${force:+-f }.python-version "${deduped[@]}"
+  _pyenv_exec version-file-write ${force:+-f }.python-version "${deduped[@]}"
 }

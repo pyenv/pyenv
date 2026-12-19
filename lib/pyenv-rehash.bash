@@ -96,7 +96,7 @@ if [[ \$SHIM_PATH != "$PYENV_ROOT/shims" ]]; then
   export _PYENV_SHIM_PATH="\$SHIM_PATH"
 fi
 SH
-    if [ "$pyenv_path" -ef "$_PYENV_LIB_LIBEXEC_DIR/pyenv" ]; then
+    if [ "$pyenv_path" -ef "$_PYENV_LIB_LIBEXEC_DIR/pyenv" ] && [ -f "${pyenv_path%/*}/../lib/pyenv.bash" ]; then
       # This pyenv's own `pyenv' can be sourced rather than launched, which saves
       # launching a second script per shim call (#3674). A version of it without
       # lib/, which can't, is launched as before.

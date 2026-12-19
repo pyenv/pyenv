@@ -7,12 +7,12 @@ _pyenv_cmd_help() {
     _pyenv_exec commands
   fi
 
-  command_path() {
+  _pyenv_help_command_path() {
     local command="$1"
     command -v pyenv-"$command" || command -v pyenv-sh-"$command" || true
   }
 
-  extract_initial_comment_block() {
+  _pyenv_help_extract_initial_comment_block() {
     LC_ALL= \
     LC_CTYPE=C \
     sed -ne "
@@ -29,7 +29,7 @@ _pyenv_cmd_help() {
   "
   }
 
-  collect_documentation() {
+  _pyenv_help_collect_documentation() {
     # `tail` prevents "broken pipe" errors due to `head` closing the pipe without reading everything
     # https://superuser.com/questions/554855/how-can-i-fix-a-broken-pipe-error/642932#642932
     $(type -P gawk awk | tail -n +1 | head -n1) '
@@ -75,34 +75,34 @@ _pyenv_cmd_help() {
   '
   }
 
-  documentation_for() {
+  _pyenv_help_documentation_for() {
     local filename
-    filename="$(command_path "$1")"
+    filename="$(_pyenv_help_command_path "$1")"
     if [ -n "$filename" ]; then
-      extract_initial_comment_block < "$filename" | collect_documentation
+      _pyenv_help_extract_initial_comment_block < "$filename" | _pyenv_help_collect_documentation
     fi
   }
 
-  print_summary() {
+  _pyenv_help_print_summary() {
     local command="$1"
     local summary="" usage="" help=""
-    eval "$(documentation_for "$command")"
+    eval "$(_pyenv_help_documentation_for "$command")"
 
     if [ -n "$summary" ]; then
       printf "   %-9s   %s\n" "$command" "$summary"
     fi
   }
 
-  print_summaries() {
+  _pyenv_help_print_summaries() {
     for command; do
-      print_summary "$command"
+      _pyenv_help_print_summary "$command"
     done
   }
 
-  print_help() {
+  _pyenv_help_print_help() {
     local command="$1"
     local summary="" usage="" help=""
-    eval "$(documentation_for "$command")"
+    eval "$(_pyenv_help_documentation_for "$command")"
     [ -n "$help" ] || help="$summary"
 
     if [ -n "$usage" ] || [ -n "$summary" ]; then
@@ -122,10 +122,10 @@ _pyenv_cmd_help() {
     fi
   }
 
-  print_usage() {
+  _pyenv_help_print_usage() {
     local command="$1"
     local summary="" usage="" help=""
-    eval "$(documentation_for "$command")"
+    eval "$(_pyenv_help_documentation_for "$command")"
     [ -z "$usage" ] || echo "$usage"
   }
 
@@ -140,17 +140,17 @@ _pyenv_cmd_help() {
     [ -z "$usage" ] || exit
     echo
     echo "Some useful pyenv commands are:"
-    print_summaries $(_pyenv_exec commands | sort -u)
+    _pyenv_help_print_summaries $(_pyenv_exec commands | sort -u)
     echo
     echo "See \`pyenv help <command>' for information on a specific command."
     echo "For full documentation, see: https://github.com/pyenv/pyenv#readme"
   else
     command="${1:?}"
-    if [ -n "$(command_path "$command")" ]; then
+    if [ -n "$(_pyenv_help_command_path "$command")" ]; then
       if [ -n "$usage" ]; then
-        print_usage "$command"
+        _pyenv_help_print_usage "$command"
       else
-        print_help "$command"
+        _pyenv_help_print_help "$command"
       fi
     else
       echo "pyenv: no such command \`$command'" >&2

@@ -3,11 +3,11 @@
 _pyenv_cmd_version() {
   exitcode=0
 
+  _pyenv_capture version_names version-name
+  exitcode=$_pyenv_status
   # VAR=() of unquoted value does glob expansion (against the current dir's contents) after IFS-splitting
   # which is undesired
   set -f
-  _pyenv_capture version_names version-name
-  exitcode=$_pyenv_status
   IFS=: PYENV_VERSION_NAMES=($version_names)
   set +f
 
