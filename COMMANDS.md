@@ -230,7 +230,7 @@ Install a Python version (using [`python-build`](https://github.com/pyenv/pyenv/
       -v/--verbose     Verbose mode: print compilation status to stdout
       -p/--patch       Apply a patch from stdin before building
       -g/--debug       Build a debug version
-      --strict         Fail if optional Python extension modules fail to build or import
+      --strict         Fail if Python extension modules fail to build or import
 
 To list the all available versions of Python, including Anaconda, Jython, pypy, and stackless, use:
 

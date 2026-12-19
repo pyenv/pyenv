@@ -12,7 +12,7 @@
 #   --definitions    List all built-in definitions
 #   --version        Show version of python-build
 #   -g/--debug       Build a debug version
-#   --strict         Fail if optional Python extension modules fail to build or import
+#   --strict         Fail if Python extension modules fail to build or import
 #
 
 PYTHON_BUILD_VERSION="2.9.0"
@@ -1279,7 +1279,8 @@ build_package_warn_unsupported() {
 log_and_run() {
   local var vars="" cmd
   for var in CC CFLAGS CPPFLAGS LDFLAGS LIBS PKG_CONFIG_PATH \
-    MACOSX_DEPLOYMENT_TARGET KERNEL_BITS TCLTK_CFLAGS TCLTK_LIBS; do
+    MACOSX_DEPLOYMENT_TARGET KERNEL_BITS TCLTK_CFLAGS TCLTK_LIBS \
+    PYTHONSTRICTEXTENSIONBUILD; do
     if [ -n "${!var}" ]; then
       vars="${vars}${var}=$(printf '%q' "${!var}") "
     fi
@@ -2860,8 +2861,10 @@ build_package_verify_py30() {
   try_python_module "readline" "GNU readline lib"
   verify_python_module "ssl" "OpenSSL lib"
   try_python_module "sqlite3" "SQLite3 lib"
-  if [[ -n $DISPLAY ]]; then
+  if [ -n "$DISPLAY" ]; then
     try_python_module "tkinter" "Tk toolkit" "and GUI subsystem has been detected"
+  elif [ -n "$PYTHON_BUILD_STRICT" ]; then
+    verify_python_module "tkinter" "Tk toolkit"
   fi
   verify_python_module "zlib" "zlib"
 }
@@ -3220,6 +3223,11 @@ WGET_OPTS+=(${IPV4+--inet4-only} ${IPV6+--inet6-only})
 # Add an option to build a debug version of Python (#11)
 if [ -n "$DEBUG" ]; then
   package_option python configure --with-pydebug
+fi
+
+if [ -n "$PYTHON_BUILD_STRICT" ]; then
+  export PYTHON_BUILD_STRICT
+  export PYTHONSTRICTEXTENSIONBUILD=1
 fi
 
 collect_configure_opts _python_configure_opts PYTHON || exit 1
