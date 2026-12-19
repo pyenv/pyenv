@@ -102,10 +102,15 @@ fi
 # resolve outside its own prefix, so they must already exist on the target.
 # The interpreter plus every bundled shared object are inspected.
 system_deps() {
-  local f needed
+  local f header needed
   {
     for f in "${prefix}"/bin/python*; do
-      [ -e "$f" ] && printf '%s\n' "$f"
+      [ -f "$f" ] || continue
+      # The glob also matches scripts such as python3-config.
+      if LC_ALL=C read -r -n 2 header < "$f" && [ "$header" = '#!' ]; then
+        continue
+      fi
+      printf '%s\n' "$f"
     done
     # CPython ships its extension modules as *.so (and *.dylib on macOS). A
     # bare *.so.* is unusual for CPython itself, but the odd build carries a
