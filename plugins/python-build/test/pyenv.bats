@@ -517,3 +517,58 @@ OUT
 
   assert_failure "pyenv: version \`3.7' not installed"
 }
+
+@test "pyenv-uninstall -f -s removes downloaded sources" {
+  mkdir -p "${PYENV_ROOT}/versions/3.11.4"
+  mkdir -p "${PYENV_ROOT}/sources/3.11.4"
+
+  run pyenv-uninstall -f -s 3.11.4
+
+  assert_success
+  refute [ -d "${PYENV_ROOT}/versions/3.11.4" ]
+  refute [ -d "${PYENV_ROOT}/sources/3.11.4" ]
+  assert_output <<OUT
+pyenv: 3.11.4 uninstalled
+pyenv: 3.11.4 sources removed
+OUT
+}
+
+@test "pyenv-uninstall --remove-sources --force removes downloaded sources" {
+  mkdir -p "${PYENV_ROOT}/versions/3.11.5"
+  mkdir -p "${PYENV_ROOT}/sources/3.11.5"
+
+  run pyenv-uninstall --remove-sources --force 3.11.5
+
+  assert_success
+  refute [ -d "${PYENV_ROOT}/versions/3.11.5" ]
+  refute [ -d "${PYENV_ROOT}/sources/3.11.5" ]
+}
+
+@test "pyenv-uninstall -f keeps downloaded sources unless --remove-sources is passed" {
+  mkdir -p "${PYENV_ROOT}/versions/3.11.6"
+  mkdir -p "${PYENV_ROOT}/sources/3.11.6"
+
+  run pyenv-uninstall -f 3.11.6
+
+  assert_success
+  refute [ -d "${PYENV_ROOT}/versions/3.11.6" ]
+  assert [ -d "${PYENV_ROOT}/sources/3.11.6" ]
+  assert_output_contains "downloaded sources kept at ${PYENV_ROOT}/sources/3.11.6"
+}
+
+@test "pyenv-uninstall interactive prompts to remove downloaded sources" {
+  mkdir -p "${PYENV_ROOT}/versions/3.11.7"
+  mkdir -p "${PYENV_ROOT}/sources/3.11.7"
+  mkdir -p "${PYENV_ROOT}/versions/3.11.8"
+  mkdir -p "${PYENV_ROOT}/sources/3.11.8"
+
+  run bash -c 'printf "y\ny\n" | pyenv-uninstall 3.11.7'
+  assert_success
+  refute [ -d "${PYENV_ROOT}/versions/3.11.7" ]
+  refute [ -d "${PYENV_ROOT}/sources/3.11.7" ]
+
+  run bash -c 'printf "y\nn\n" | pyenv-uninstall 3.11.8'
+  assert_success
+  refute [ -d "${PYENV_ROOT}/versions/3.11.8" ]
+  assert [ -d "${PYENV_ROOT}/sources/3.11.8" ]
+}
