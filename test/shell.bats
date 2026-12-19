@@ -36,6 +36,11 @@ load test_helper
   assert_success 'echo "$PYENV_VERSION"'
 }
 
+@test "shell version (nu)" {
+  PYENV_SHELL=nu PYENV_VERSION="1.2.3" run pyenv-sh-shell
+  assert_success '"1.2.3"'
+}
+
 @test "shell revert" {
   PYENV_SHELL=bash run pyenv-sh-shell -
   assert_success
@@ -52,6 +57,22 @@ load test_helper
   PYENV_SHELL=pwsh run pyenv-sh-shell -
   assert_success
   assert_line 0 'if ( Get-Item -Path Env:\PYENV_VERSION* ) {'
+}
+
+@test "shell revert (nu)" {
+  PYENV_SHELL=nu PYENV_VERSION="1.2.3" PYENV_VERSION_OLD="4.5.6" run pyenv-sh-shell -
+  assert_success '{PYENV_VERSION_OLD: "1.2.3", PYENV_VERSION: "4.5.6"}'
+}
+
+@test "shell revert to unset version (nu)" {
+  PYENV_SHELL=nu PYENV_VERSION="1.2.3" PYENV_VERSION_OLD="" run pyenv-sh-shell -
+  assert_success '{PYENV_VERSION_OLD: "1.2.3", PYENV_VERSION: null}'
+}
+
+@test "shell revert without previous version (nu)" {
+  unset PYENV_VERSION_OLD
+  PYENV_SHELL=nu run pyenv-sh-shell -
+  assert_failure "pyenv: PYENV_VERSION_OLD is not set"
 }
 
 @test "shell unset" {
@@ -78,6 +99,11 @@ OUT
   assert_output <<OUT
 \$Env:PYENV_VERSION, \$Env:PYENV_VERSION_OLD = \$null, \$Env:PYENV_VERSION
 OUT
+}
+
+@test "shell unset (nu)" {
+  PYENV_SHELL=nu PYENV_VERSION="1.2.3" run pyenv-sh-shell --unset
+  assert_success '{PYENV_VERSION_OLD: "1.2.3", PYENV_VERSION: null}'
 }
 
 @test "shell change invalid version" {
@@ -115,5 +141,31 @@ OUT
   assert_success
   assert_output <<OUT
 \$Env:PYENV_VERSION, \$Env:PYENV_VERSION_OLD = "1.2.3", \$Env:PYENV_VERSION
+OUT
+}
+
+@test "shell change version (nu)" {
+  mkdir -p "${PYENV_ROOT}/versions/1.2.3" "${PYENV_ROOT}/versions/4.5.6"
+  PYENV_SHELL=nu PYENV_VERSION="4.5.6" run pyenv-sh-shell 1.2.3 4.5.6
+  assert_success '{PYENV_VERSION_OLD: "4.5.6", PYENV_VERSION: "1.2.3:4.5.6"}'
+}
+
+@test "shell change version (nu integration)" {
+  command -v nu >/dev/null || skip "-- nu not installed"
+  mkdir -p "${PYENV_ROOT}/versions/1.2.3" "${PYENV_ROOT}/versions/4.5.6" "$PYENV_TEST_DIR"
+  pyenv init - nu > "${PYENV_TEST_DIR}/init.nu"
+  run nu --no-config-file -c "source '${PYENV_TEST_DIR}/init.nu'
+pyenv shell 1.2.3
+pyenv shell 4.5.6
+print (pyenv shell)
+pyenv shell -
+print \$env.PYENV_VERSION
+pyenv shell --unset
+print ('PYENV_VERSION' in \$env)"
+  assert_success
+  assert_output <<OUT
+4.5.6
+1.2.3
+false
 OUT
 }

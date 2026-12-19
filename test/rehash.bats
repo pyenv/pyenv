@@ -342,6 +342,25 @@ iex ((& pyenv init - pwsh) -join "`n")
   assert [ -x "${PYENV_ROOT}/shims/python" ]
 }
 
+@test "sh-rehash in nu" {
+  create_alt_executable_in_version "3.4" "python"
+  assert [ ! -x "${PYENV_ROOT}/shims/python" ]
+  PYENV_SHELL=nu run pyenv-sh-rehash
+  assert_success ""
+  assert [ -x "${PYENV_ROOT}/shims/python" ]
+}
+
+@test "sh-rehash in nu (integration)" {
+  command -v nu >/dev/null || skip "-- nu not installed"
+  assert [ ! -x "${PYENV_ROOT}/shims/python" ]
+  create_alt_executable_in_version "3.4" "python"
+  mkdir -p "$PYENV_TEST_DIR"
+  pyenv init - nu --no-rehash > "${PYENV_TEST_DIR}/init.nu"
+  run nu --no-config-file -c "source '${PYENV_TEST_DIR}/init.nu'; pyenv rehash"
+  assert_success ""
+  assert [ -x "${PYENV_ROOT}/shims/python" ]
+}
+
 @test "shim sets _PYENV_SHIM_PATH when linked from elsewhere" {
   export PYENV_VERSION="custom"
   create_alt_executable python3
