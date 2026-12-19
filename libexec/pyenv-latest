@@ -120,21 +120,22 @@ IFS=$'\n'
 
     if [[ ${#matches[@]} -gt 1 ]]; then
         # Compose a sorting key, followed by | and original value.
-        # Normalize to 6 dot-separated base fields plus prerelease stage and number:
+        # Normalize to 8 dot-separated base fields plus prerelease stage and number:
         # alpha/a=1, beta/b=2, rc=3, final=4.
-        # Replace the first '-' separating flavor from version (e.g. pypy2.7-8.0.1 -> pypy2.7.8.0.1).
+        # Split on every '-' so the build number in e.g. miniconda3-3.12-26.9.4-1 sorts numerically.
         matches=(\
             $({
                 IFS=.
                 for i in "${!matches[@]}"; do
-                    parts=( ${match_bases[i]/-/.} )
-                    printf '%s.%s.%s.%s.%s.%s.%s.%s.|%s\n' \
+                    parts=( ${match_bases[i]//-/.} )
+                    printf '%s.%s.%s.%s.%s.%s.%s.%s.%s.%s.|%s\n' \
                         "${parts[0]:-0}" "${parts[1]:-0}" "${parts[2]:-0}" \
                         "${parts[3]:-0}" "${parts[4]:-0}" "${parts[5]:-0}" \
+                        "${parts[6]:-0}" "${parts[7]:-0}" \
                         "${match_stages[i]}" "${match_pre_nums[i]}" "${matches[i]}"
                 done
               } \
-              | sort -t. -k1,1r -k 2,2nr -k 3,3nr -k4,4nr -k5,5nr -k6,6nr -k7,7nr -k8,8nr \
+              | sort -t. -k1,1r -k 2,2nr -k 3,3nr -k4,4nr -k5,5nr -k6,6nr -k7,7nr -k8,8nr -k9,9nr -k10,10nr \
               | cut -f2 -d $'|' \
             || true))
     fi
