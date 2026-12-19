@@ -1,20 +1,8 @@
 #!/usr/bin/env python3
-"""Script to add non-"latest" miniconda releases.
-Written for python 3.7.
-
-Checks the miniconda download archives for new versions,
-then writes a build script for any which do not exist locally,
-saving it to plugins/python-build/share/python-build.
-
-Ignores releases below 4.3.30.
-Also ignores sub-patch releases if that major.minor.patch already exists,
-but otherwise, takes the latest sub-patch release for given OS/arch.
-Assumes all miniconda3 releases < 4.7 default to python 3.6, and anything else 3.7.
-"""
+"""Add missing python-build definitions from the Miniconda and Anaconda installer indexes."""
 import logging
 import re
 import string
-import sys
 import textwrap
 from argparse import ArgumentParser
 from collections import defaultdict
@@ -22,7 +10,7 @@ from dataclasses import dataclass
 from enum import Enum
 from functools import total_ordering
 from pathlib import Path
-from typing import NamedTuple, List, Optional, DefaultDict, Dict
+from typing import NamedTuple, List, Optional, DefaultDict
 
 import requests_html
 
@@ -52,7 +40,7 @@ esac
 
 install_line_fmt = """
 "{os}-{arch}" )
-  install_script "{tflavor}{suffix}-{version_py_version}{version_str}-{os}-{arch}" "{repo}/{tflavor}{suffix}-{version_py_version}{version_str}-{os}-{arch}.sh#{md5}" "{flavor}" verify_{py_version}
+  install_script "{tflavor}{suffix}-{version_py_version}{version_str}-{os}-{arch}" "{repo}/{tflavor}{suffix}-{version_py_version}{version_str}-{os}-{arch}.sh#{sha256}" "{flavor}" verify_{py_version}
   ;;
 """.strip()
 
@@ -109,13 +97,12 @@ class Suffix(StrEnum):
     NONE = ""
 
 
-PyVersion = None
 class PyVersionMeta(type):
-    def __getattr__(self, name):
-        """Generate PyVersion.PYXXX on demand to future-proof it"""
-        if PyVersion is not None:
-            return PyVersion(name.lower())
-        return super(PyVersionMeta,self).__getattr__(self, name)
+    def __getattr__(cls, name):
+        """Generate PyVersion.PYXXX on demand."""
+        if re.fullmatch(r"PY\d{2,}", name):
+            return cls(name.lower())
+        raise AttributeError(name)
 
 
 @dataclass(frozen=True)
@@ -124,7 +111,10 @@ class PyVersion(metaclass=PyVersionMeta):
     minor: str
 
     def __init__(self, value):
-        (major, minor) = re.match(r"py(\d)(\d+)", value).groups()
+        match = re.fullmatch(r"py(\d)(\d+)", value)
+        if not match:
+            raise ValueError(f"Invalid Python version: {value!r}")
+        major, minor = match.groups()
         object.__setattr__(self, "major", major)
         object.__setattr__(self, "minor", minor)
 
@@ -256,12 +246,12 @@ class CondaSpec(NamedTuple):
     version: CondaVersion
     os: SupportedOS
     arch: SupportedArch
-    md5: str
+    sha256: str
     repo: str
     py_version: Optional[PyVersion] = None
 
     @classmethod
-    def from_filestem(cls, stem, md5, repo, py_version=None):
+    def from_filestem(cls, stem, sha256, repo, py_version=None):
         # The `*vers` captures the new trailing `-1` in some file names (a build number?)
         # so they can be processed properly.
         miniconda_n, *vers, os, arch = stem.split("-")
@@ -284,7 +274,7 @@ class CondaSpec(NamedTuple):
             CondaVersion(Flavor(flavor), Suffix(suffix), VersionStr(ver), py_ver),
             SupportedOS(os),
             SupportedArch(arch),
-            md5,
+            sha256,
             repo,
             py_ver
         )
@@ -305,7 +295,7 @@ class CondaSpec(NamedTuple):
             version_py_version=f"{self.version.py_version}_" if self.version.py_version else "",
             os=self.os,
             arch=self.arch,
-            md5=self.md5,
+            sha256=self.sha256,
             py_version=self.py_version,
         )
 
@@ -350,27 +340,44 @@ def get_available_condas(name, repo):
     except rolling releases.
     """
     logger.info("Fetching remote %(name)s versions",locals())
-    session = requests_html.HTMLSession()
-    response = session.get(repo)
-    page: requests_html.HTML = response.html
-    table = page.find("table", first=True)
-    rows = table.find("tr")[1:]
-    for row in rows:
-        f, size, date, md5 = row.find("td")
-        fname = f.text
-        md5 = md5.text
+    with requests_html.HTMLSession() as session:
+        response = session.get(repo, timeout=30)
+        response.raise_for_status()
+        table = response.html.find("table", first=True)
 
+    rows = table.find("tr") if table is not None else []
+    headers = [column.text for column in rows[0].find("th")] if rows else []
+    if "Filename" not in headers or "SHA256" not in headers:
+        raise ValueError(f"Missing Filename or SHA256 column in {repo}")
+    filename_column = headers.index("Filename")
+    checksum_column = headers.index("SHA256")
+
+    seen = {}
+    for row in rows[1:]:
+        columns = row.find("td")
+        if len(columns) <= max(filename_column, checksum_column):
+            raise ValueError(f"Incomplete installer row in {repo}")
+        fname = columns[filename_column].text
         if not fname.endswith(".sh"):
             continue
         stem = fname[:-3]
-
+        sha256 = columns[checksum_column].text.strip().lower()
         try:
-            s = CondaSpec.from_filestem(stem, md5, repo)
-            if s.version.version_str != "latest":
-                logger.debug("Found remote %(name)s version %(s)s", locals())
-                yield s
+            spec = CondaSpec.from_filestem(stem, sha256, repo)
         except ValueError:
-            pass
+            continue  # Not a supported installer.
+        if spec.version.flavor != name or not re.fullmatch(r"\d+(?:[.-]\d+)*", spec.version.version_str):
+            continue
+        if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            raise ValueError(f"Invalid SHA256 for {fname} in {repo}")
+        if fname in seen:
+            if seen[fname] != sha256:
+                raise ValueError(f"Conflicting SHA256 for {fname} in {repo}")
+            continue
+        seen[fname] = sha256
+        yield spec
+    if not seen:
+        raise ValueError(f"No versioned {name} installers found in {repo}")
 
 
 def key_fn(spec: CondaSpec):
@@ -378,12 +385,13 @@ def key_fn(spec: CondaSpec):
         spec.tflavor,
         spec.version.version_str.info(),
         spec.version.suffix.value,
+        spec.version.to_filename(),
         spec.os.value,
         spec.arch.value,
     )
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = ArgumentParser(description=__doc__)
     parser.add_argument(
         "-d", "--dry-run", action="store_true",
@@ -393,20 +401,23 @@ if __name__ == "__main__":
         "-v", "--verbose", action="store_true", default=0,
         help="Increase verbosity of logging",
     )
-    parsed = parser.parse_args()
+    parser.add_argument(
+        "--flavor", choices=[flavor.value for flavor in Flavor],
+        help="Check only this distribution and print the release numbers added (default: check both)",
+    )
+    parsed = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.DEBUG if parsed.verbose else logging.INFO)
 
     existing_versions = set()
     available_specs = set()
-    for name,repo in ("miniconda",MINICONDA_REPO),("anaconda",ANACONDA_REPO):
+    for name, repo in (("miniconda", MINICONDA_REPO), ("anaconda", ANACONDA_REPO)):
+        if parsed.flavor and name != parsed.flavor:
+            continue
         existing_versions |= set(get_existing_condas(name))
         available_specs |= set(get_available_condas(name, repo))
 
-    # version triple to triple-ified spec to raw spec
-    to_add: DefaultDict[
-        CondaVersion, Dict[CondaSpec, CondaSpec]
-    ] = defaultdict(dict)
+    to_add: DefaultDict[CondaVersion, List[CondaSpec]] = defaultdict(list)
 
     logger.info("Checking for new versions")
     for s in sorted(available_specs, key=key_fn):
@@ -416,25 +427,31 @@ if __name__ == "__main__":
         reason = None
         if key in existing_versions:
             reason = "already exists"
-        elif key.version_str.info() <= (4, 3, 30):
+        elif vv <= (4, 3, 30):
             reason = "too old"
-        elif len(key.version_str.info()) >= 4 and "-" not in key.version_str:
+        elif len(vv) >= 4 and "-" not in key.version_str:
             reason = "ignoring hotfix releases"
 
         if reason:
             logger.debug("Ignoring version %(s)s (%(reason)s)", locals())
             continue
 
-        to_add[key][s] = s
+        to_add[key].append(s)
 
     logger.info("Writing %s scripts", len(to_add))
-    for ver, d in to_add.items():
-        specs = list(d.values())
+    for ver, specs in to_add.items():
         fpath = out_dir / ver.to_filename()
         script_str = make_script(specs)
         logger.info("Writing script for %s", ver)
         if parsed.dry_run:
             print(f"Would write spec to {fpath}:\n" + textwrap.indent(script_str, "  "))
         else:
-            with open(fpath, "w") as f:
+            with open(fpath, "w", encoding="utf-8", newline="\n") as f:
                 f.write(script_str)
+
+    if parsed.flavor and not parsed.dry_run and to_add:
+        print(", ".join(sorted({ver.version_str for ver in to_add})))
+
+
+if __name__ == "__main__":
+    main()

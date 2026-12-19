@@ -1,0 +1,27 @@
+name: Add Miniconda versions
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '35 */4 * * *'
+  pull_request:
+    paths:
+      - .github/workflows/add_miniconda.yml
+      - .github/workflows/add_distribution_versions.yml
+      - plugins/python-build/scripts/add_miniconda.py
+      - plugins/python-build/scripts/test_add_miniconda.py
+      - plugins/python-build/scripts/requirements.txt
+      - 'plugins/python-build/share/python-build/miniconda*'
+
+permissions:
+  contents: read
+
+jobs:
+  add_miniconda:
+    uses: ./.github/workflows/add_distribution_versions.yml
+    with:
+      distribution: Miniconda
+      definition-paths: plugins/python-build/share/python-build/miniconda*
+      generator-argument: --flavor=miniconda
+    secrets:
+      PYENV_BOT_PRIVATE_KEY: ${{ secrets.PYENV_BOT_PRIVATE_KEY }}
