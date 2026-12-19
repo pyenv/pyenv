@@ -42,6 +42,33 @@ load test_helper
   assert_line 0 'if [ -n "${PYENV_VERSION_OLD+x}" ]; then'
 }
 
+@test "shell revert after --unset with nounset" {
+  PYENV_VERSION=1.2.3 run bash -euc '
+    eval "$(pyenv init - --no-rehash bash)"
+    pyenv shell --unset
+    pyenv shell -
+    echo "$PYENV_VERSION"
+    pyenv shell -
+    echo "${PYENV_VERSION-unset}"
+  '
+  assert_success
+  assert_output <<OUT
+1.2.3
+unset
+OUT
+}
+
+@test "shell revert after --unset with no shell version and nounset" {
+  run bash -euc '
+    eval "$(pyenv init - --no-rehash bash)"
+    unset PYENV_VERSION
+    pyenv shell --unset
+    pyenv shell -
+    echo "${PYENV_VERSION-unset}"
+  '
+  assert_success "unset"
+}
+
 @test "shell revert (fish)" {
   PYENV_SHELL=fish run pyenv-sh-shell -
   assert_success
