@@ -299,6 +299,24 @@ OUT
   assert [ ! -e "$PYENV_ROOT/shims/tool expanded" ]
 }
 
+@test "preserves newlines in executable names across rehashes" {
+  local name=$'line\nbreak\n'
+  create_alt_executable_in_version "3.4" "$name"
+  create_alt_executable_in_version "3.5" "$name"
+  mkdir -p "$PYENV_ROOT/shims"
+  touch "$PYENV_ROOT/shims/line" "$PYENV_ROOT/shims/break"
+
+  run pyenv-rehash
+  assert_success ""
+  assert [ -x "$PYENV_ROOT/shims/$name" ]
+  assert [ ! -e "$PYENV_ROOT/shims/line" ]
+  assert [ ! -e "$PYENV_ROOT/shims/break" ]
+
+  run pyenv-rehash
+  assert_success ""
+  assert [ -x "$PYENV_ROOT/shims/$name" ]
+}
+
 @test "matches whole shim names during cleanup with the conda hook" {
   export PYENV_HOOK_PATH="$_PYENV_INSTALL_PREFIX/pyenv.d"
   create_alt_executable_in_version "3.4" conda

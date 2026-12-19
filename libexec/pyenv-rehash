@@ -175,31 +175,30 @@ if ((${BASH_VERSINFO[0]} > 3)); then
 
 else # Same for bash < 4.
 
-    # Use the same delimiter as pyenv-versions --executables. A space or
-    # tab may be part of a single executable name.
-    registered_shims=$'\n'
+    # Joining on / lets Bash 3 match complete names without splitting them.
+    registered_shims=()
 
     register_shim() {
-      local LC_ALL=C
-      if [[ "$registered_shims" != *$'\n'"$1"$'\n'* ]]; then
+      local IFS=/
+      if [[ "/${registered_shims[*]-}/" != *"/$1/"* ]]; then
         install_shims "$1"
-        registered_shims+="$1"$'\n'
+        registered_shims+=("$1")
       fi
     }
 
     install_registered_shims() {
       local shim file
-      while IFS= read -r shim; do
-        [ -n "$shim" ] || continue
+      for shim in ${registered_shims[@]+"${registered_shims[@]}"}; do
         file="${SHIM_PATH}/${shim}"
         [ -e "$file" ] || cp "$PROTOTYPE_SHIM_PATH" "$file"
-      done <<< "$registered_shims"
+      done
     }
 
     remove_stale_shims() {
-      local shim LC_ALL=C
+      local shim IFS=/
+      local names="/${registered_shims[*]-}/"
       for shim in "$SHIM_PATH"/*; do
-        if [[ "$registered_shims" != *$'\n'"${shim##*/}"$'\n'* ]]; then
+        if [[ "$names" != *"/${shim##*/}/"* ]]; then
           rm -f "$shim"
         fi
       done
@@ -213,13 +212,13 @@ shopt -s nullglob
 create_prototype_shim
 executables="$(pyenv-versions --executables)"
 OLDIFS="$IFS"
-IFS=$'\n'
+IFS=/
 set -f
 make_shims $executables
 set +f
 
 # Allow plugins to register shims.
-scripts=(`pyenv-hooks rehash`)
+IFS=$'\n' scripts=(`pyenv-hooks rehash`)
 IFS="$OLDIFS"
 # bash < 4.4 (incl. macOS's 3.2) treats an empty array as unbound under set -u,
 # and hooks are third-party code, so relax nounset while sourcing them
