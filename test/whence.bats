@@ -21,3 +21,15 @@ OUT
   run pyenv-whence py.test
   assert_success "3.4"
 }
+
+@test "ignores directories and includes symlinks to executables" {
+  mkdir -p "${PYENV_ROOT}/versions/3.11/bin/demo"
+  create_alt_executable_in_version "3.12" "real-demo"
+  ln -s real-demo "${PYENV_ROOT}/versions/3.12/bin/demo"
+
+  run pyenv-whence demo
+  assert_success "3.12"
+
+  run pyenv-whence --path demo
+  assert_success "${PYENV_ROOT}/versions/3.12/bin/demo"
+}

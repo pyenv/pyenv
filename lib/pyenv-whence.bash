@@ -20,7 +20,7 @@ _pyenv_cmd_whence() {
       # No need for a full `pyenv prefix` call:
       # we have no "system" and all resolved entries
       path="${PYENV_ROOT}/versions/${version}/bin/${command}"
-      if [ -x "$path" ]; then
+      if [[ -x "$path" && -f "$path" ]]; then
         [ "$print_paths" ] && echo "$path" || echo "$version"
       fi
     done

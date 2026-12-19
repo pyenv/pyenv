@@ -86,7 +86,7 @@ _pyenv_cmd_which() {
       fi
       PYENV_COMMAND_PATH="$version_path/bin/${PYENV_COMMAND}"
     fi
-    if [ -x "$PYENV_COMMAND_PATH" ]; then
+    if [[ -x "$PYENV_COMMAND_PATH" && -f "$PYENV_COMMAND_PATH" ]]; then
       break
     fi
   done
@@ -111,7 +111,7 @@ _pyenv_cmd_which() {
   done
   set -u
 
-  if [ -x "$PYENV_COMMAND_PATH" ]; then
+  if [[ -x "$PYENV_COMMAND_PATH" && -f "$PYENV_COMMAND_PATH" ]]; then
     echo "$PYENV_COMMAND_PATH"
   else
     if [ "${#nonexistent_versions[@]}" -gt 0 ]; then
