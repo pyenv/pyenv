@@ -38,6 +38,21 @@ echo call >> "${PYENV_TEST_DIR}/version-name-calls"
   assert_success "call"
 }
 
+@test "runs hooks without launching pyenv-hooks" {
+  create_stub pyenv-hooks "exit 1"
+  create_hook exec hello.bash <<<"echo hello"
+  mkdir -p "$PYENV_ROOT"
+  echo 3.4 > "${PYENV_ROOT}/version"
+  create_alt_executable_in_version "3.4" "python" "echo ok"
+
+  run pyenv-exec python
+  assert_success
+  assert_output <<OUT
+hello
+ok
+OUT
+}
+
 @test "completes with names of executables" {
   export PYENV_VERSION="3.4"
   create_alt_executable "fab"
