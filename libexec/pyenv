@@ -12,7 +12,7 @@ if [ -n "${PYENV_DEBUG:-}" ]; then
   set -x
 fi
 
-abort() {
+_pyenv_abort() {
   { if [ "$#" -eq 0 ]; then cat -
     else echo "pyenv: $*"
     fi
@@ -21,22 +21,22 @@ abort() {
 }
 
 if enable -f "${BASH_SOURCE%/*}"/../libexec/pyenv-realpath.dylib realpath 2>/dev/null; then
-  abs_dirname() {
+  _pyenv_abs_dirname() {
     local path
     path="$(realpath "$1")"
     echo "${path%/*}"
   }
 else
-  [ -z "${PYENV_NATIVE_EXT:-}" ] || abort "failed to load \`realpath' builtin"
+  [ -z "${PYENV_NATIVE_EXT:-}" ] || _pyenv_abort "failed to load \`realpath' builtin"
 
-  READLINK="$(type -P readlink || true)"
-  [ -n "$READLINK" ] || abort "cannot find readlink - are you missing GNU coreutils?"
+  _pyenv_readlink="$(type -P readlink || true)"
+  [ -n "$_pyenv_readlink" ] || _pyenv_abort "cannot find readlink - are you missing GNU coreutils?"
 
-  resolve_link() {
-    "$READLINK" "$1"
+  _pyenv_resolve_link() {
+    "$_pyenv_readlink" "$1"
   }
 
-  abs_dirname() {
+  _pyenv_abs_dirname() {
     local path="$1"
 
     # Use a subshell to avoid changing the current path
@@ -47,7 +47,12 @@ else
         cd "$cd_path"
       fi
       name="${path##*/}"
-      path="$(resolve_link "$name" || true)"
+      # Only a symlink needs resolving; this saves running readlink
+      if [ -L "$name" ]; then
+        path="$(_pyenv_resolve_link "$name" || true)"
+      else
+        path=
+      fi
     done
 
     echo "$PWD"
@@ -73,32 +78,32 @@ export PYENV_ROOT
 
 
 if [ -z "${PYENV_DIR:-}" ]; then
+  # Already absolute and normalized
   PYENV_DIR="$PWD"
+  [ -d "$PYENV_DIR" ] || _pyenv_abort "cannot change working directory to \`$PYENV_DIR'"
+else
+  [ -d "$PYENV_DIR" ] || _pyenv_abort "cannot change working directory to \`$PYENV_DIR'"
+  PYENV_DIR=$(cd "$PYENV_DIR" && echo "$PWD")
 fi
-
-if [ ! -d "$PYENV_DIR" ]; then
-  abort "cannot change working directory to \`$PYENV_DIR'"
-fi
-
-PYENV_DIR=$(cd "$PYENV_DIR" && echo "$PWD")
 export PYENV_DIR
 
 
 shopt -s nullglob
 
-_PYENV_INSTALL_PREFIX="$(abs_dirname "$0")"
+# Not $0: shims source this file (see lib/pyenv-rehash.bash)
+_PYENV_INSTALL_PREFIX="$(_pyenv_abs_dirname "${BASH_SOURCE[0]}")"
 _PYENV_INSTALL_PREFIX="${_PYENV_INSTALL_PREFIX%/*}"
 
 export _PYENV_INSTALL_PREFIX
 
-for plugin_bin in "${_PYENV_INSTALL_PREFIX}"/plugins/*/bin; do
-  PATH="${plugin_bin}:${PATH}"
+for _pyenv_plugin_bin in "${_PYENV_INSTALL_PREFIX}"/plugins/*/bin; do
+  PATH="${_pyenv_plugin_bin}:${PATH}"
 done
 # PYENV_ROOT can be set to anything, so it may happen to be equal to the base path above,
 # resulting in duplicate PATH entries
 if [ "${_PYENV_INSTALL_PREFIX}" != "$PYENV_ROOT" ]; then
-  for plugin_bin in "${PYENV_ROOT}"/plugins/*/bin; do
-    PATH="${plugin_bin}:${PATH}"
+  for _pyenv_plugin_bin in "${PYENV_ROOT}"/plugins/*/bin; do
+    PATH="${_pyenv_plugin_bin}:${PATH}"
   done
 fi
 export PATH="${_PYENV_INSTALL_PREFIX}/libexec:${PATH}"
@@ -109,47 +114,71 @@ if [ "${_PYENV_INSTALL_PREFIX}" != "$PYENV_ROOT" ]; then
   PYENV_HOOK_PATH="${PYENV_HOOK_PATH}:${_PYENV_INSTALL_PREFIX}/pyenv.d"
 fi
 PYENV_HOOK_PATH="${PYENV_HOOK_PATH}:/usr/etc/pyenv.d:/usr/local/etc/pyenv.d:/etc/pyenv.d:/usr/lib/pyenv/hooks"
-for plugin_hook in "${PYENV_ROOT}/plugins/"*/etc/pyenv.d; do
-  PYENV_HOOK_PATH="${PYENV_HOOK_PATH}:${plugin_hook}"
+for _pyenv_plugin_hook in "${PYENV_ROOT}/plugins/"*/etc/pyenv.d; do
+  PYENV_HOOK_PATH="${PYENV_HOOK_PATH}:${_pyenv_plugin_hook}"
 done
 PYENV_HOOK_PATH="${PYENV_HOOK_PATH#:}"
 export PYENV_HOOK_PATH
 
 shopt -u nullglob
 
+unset -v _pyenv_readlink _pyenv_plugin_bin _pyenv_plugin_hook
+unset -f _pyenv_abs_dirname _pyenv_resolve_link
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then
+  unset -v program SHIM_PATH
+fi
 
-command="${1:-}"
-case "$command" in
+
+# Built-in subcommands run in this process (see lib/pyenv.bash)
+source "${_PYENV_INSTALL_PREFIX}/lib/pyenv.bash"
+
+_pyenv_command="${1:-}"
+case "$_pyenv_command" in
 "" )
-  { pyenv---version
-    pyenv-help
-  } | abort
+  unset -v _pyenv_command
+  { unset -f _pyenv_abort
+    _pyenv_run --version
+    _pyenv_run help
+  } | _pyenv_abort
   ;;
 -v | --version )
-  exec pyenv---version
+  unset -v _pyenv_command
+  unset -f _pyenv_abort
+  _pyenv_exec --version
   ;;
 -h | --help )
-  exec pyenv-help
+  unset -v _pyenv_command
+  unset -f _pyenv_abort
+  _pyenv_exec help
   ;;
 * )
-  command_path="$(command -v "pyenv-$command" || true)"
-  if [ -z "$command_path" ]; then
-    if [ "$command" == "shell" ]; then
-      abort "shell integration not enabled. Run \`pyenv init' for instructions."
+  if [[ $_pyenv_command != *[!A-Za-z0-9_-]* ]] && [ "${2:-}" != --help ] && _pyenv_is_own_cmd "$_pyenv_command"; then
+    unset -v _pyenv_command
+    unset -f _pyenv_abort
+    _pyenv_exec_own "$@"
+  fi
+
+  _pyenv_command_path="$(command -v "pyenv-$_pyenv_command" || true)"
+  if [ -z "$_pyenv_command_path" ]; then
+    if [ "$_pyenv_command" == "shell" ]; then
+      _pyenv_abort "shell integration not enabled. Run \`pyenv init' for instructions."
     else
-      abort "no such command \`$command'"
+      _pyenv_abort "no such command \`$_pyenv_command'"
     fi
   fi
 
   shift 1
   if [ "${1:-}" = --help ]; then
-    if [[ "$command" == "sh-"* ]]; then
-      echo "pyenv help \"$command\""
+    if [[ "$_pyenv_command" == "sh-"* ]]; then
+      echo "pyenv help \"$_pyenv_command\""
     else
-      exec pyenv-help "$command"
+      set -- "$_pyenv_command"
+      unset -v _pyenv_command _pyenv_command_path
+      unset -f _pyenv_abort
+      _pyenv_exec help "$1"
     fi
   else
-    exec "$command_path" "$@"
+    exec "$_pyenv_command_path" "$@"
   fi
   ;;
 esac
