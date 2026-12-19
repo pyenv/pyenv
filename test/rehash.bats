@@ -282,6 +282,38 @@ python
 OUT
 }
 
+@test "preserves spaces, tabs and literal globs in executable names" {
+  create_alt_executable_in_version "3.4" "one  two"
+  create_alt_executable_in_version "3.4" $'three\tfour'
+  create_alt_executable_in_version "3.4" "tool *"
+  cd "$BATS_TEST_TMPDIR"
+  touch "tool expanded"
+
+  run pyenv-rehash
+  assert_success ""
+  assert [ -x "$PYENV_ROOT/shims/one  two" ]
+  assert [ -x "$PYENV_ROOT/shims/"$'three\tfour' ]
+  assert [ -x "$PYENV_ROOT/shims/tool *" ]
+  assert [ ! -e "$PYENV_ROOT/shims/one" ]
+  assert [ ! -e "$PYENV_ROOT/shims/two" ]
+  assert [ ! -e "$PYENV_ROOT/shims/tool expanded" ]
+}
+
+@test "matches whole shim names during cleanup with the conda hook" {
+  export PYENV_HOOK_PATH="$_PYENV_INSTALL_PREFIX/pyenv.d"
+  create_alt_executable_in_version "3.4" conda
+  create_alt_executable_in_version "3.4" curl
+  create_alt_executable_in_version "3.4" "curl helper"
+  mkdir -p "$PYENV_ROOT/shims"
+  touch "$PYENV_ROOT/shims/helper"
+
+  run pyenv-rehash
+  assert_success ""
+  assert [ -x "$PYENV_ROOT/shims/curl helper" ]
+  assert [ ! -e "$PYENV_ROOT/shims/curl" ]
+  assert [ ! -e "$PYENV_ROOT/shims/helper" ]
+}
+
 @test "carries original IFS within hooks" {
   create_hook rehash hello.bash <<SH
 hellos=(\$(printf "hello\\tugly world\\nagain"))
