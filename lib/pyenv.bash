@@ -33,7 +33,7 @@
 # `while' or `until', on the left of `&&' or `||', or after `!'): Bash then
 # ignores it in all of the subcommand, even in a subshell, and only a new
 # process would undo that. Use _pyenv_try or _pyenv_capture there and check
-# _pyenv_status.
+# _pyenv_status. test/lib.bats checks for this.
 
 if declare -F _pyenv_main >/dev/null; then
   return 0
@@ -75,15 +75,16 @@ _pyenv_load() {
 }
 
 # Start a subcommand like a new script: default IFS, `set -euo pipefail' and
-# `set -x' with PYENV_DEBUG, none of the other options that pyenv code
-# changes, and without the caller's unexported PYENV_* and _PYENV_* variables,
-# through which subcommands take their input from the environment.
-# (Subcommands assign their other variables before use.) Only call this where
-# the shell exits afterwards.
+# `set -x' with PYENV_DEBUG, no loaded `realpath' builtin, none of the other
+# options that pyenv code changes, and without the caller's unexported PYENV_*
+# and _PYENV_* variables, through which subcommands take their input from the
+# environment. (Subcommands assign their other variables before use.) Only
+# call this where the shell exits afterwards.
 _pyenv_reset_state() {
   if [[ $- == *x* ]]; then
     { set +x; } 2>/dev/null
   fi
+  enable -d realpath 2>/dev/null || true
   set +a +u # names may be declared without a value; don't export assignments below
   shopt -u nullglob dotglob extglob failglob nocaseglob nocasematch
   local _pyenv_name

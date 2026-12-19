@@ -241,6 +241,50 @@ printf '%s:%s\n' "\$(type -t realpath)" "\$(realpath -e sample)" > "${PYENV_TEST
   assert_success "file:external:-e sample"
 }
 
+@test "native realpath builtin does not leak into hooks" {
+  [ -f "${_PYENV_INSTALL_PREFIX}/libexec/pyenv-realpath.dylib" ] && [[ $(type -t realpath) == builtin ]] || skip "native realpath builtin not built"
+  export PYENV_NATIVE_EXT=1
+
+  create_alt_executable_in_version "3.9" "python" 'echo ok'
+  ln -s 3.9 "${PYENV_ROOT}/versions/3.9-alias"
+  echo "3.9" > "${PYENV_ROOT}/version"
+  create_path_executable realpath 'echo "external:$*"'
+  create_hook exec check-realpath.bash <<!
+printf 'exec:%s:%s\n' "\$(type -t realpath)" "\$(realpath --relative-to=/usr /usr/bin)" >> "${PYENV_TEST_DIR}/realpath.out"
+!
+  create_hook version-name check-realpath.bash <<!
+printf 'version-name:%s:%s\n' "\$(type -t realpath)" "\$(realpath --relative-to=/usr /usr/bin)" >> "${PYENV_TEST_DIR}/realpath.out"
+!
+
+  PYENV_HOOK_PATH= run pyenv exec python
+  assert_success "ok"
+
+  run pyenv-rehash
+  assert_success
+  PYENV_HOOK_PATH= run "${PYENV_ROOT}/shims/python"
+  assert_success "ok"
+
+  PYENV_HOOK_PATH= run pyenv versions --skip-aliases
+  assert_success
+  assert_line "* 3.9 (set by ${PYENV_ROOT}/version)"
+  refute_line "  3.9-alias --> 3.9"
+
+  run pyenv-versions --skip-aliases
+  assert_success
+  assert_line "* 3.9 (set by ${PYENV_ROOT}/version)"
+  refute_line "  3.9-alias --> 3.9"
+
+  run cat "${PYENV_TEST_DIR}/realpath.out"
+  assert_success <<OUT
+version-name:file:external:--relative-to=/usr /usr/bin
+exec:file:external:--relative-to=/usr /usr/bin
+version-name:file:external:--relative-to=/usr /usr/bin
+exec:file:external:--relative-to=/usr /usr/bin
+version-name:file:external:--relative-to=/usr /usr/bin
+version-name:file:external:--relative-to=/usr /usr/bin
+OUT
+}
+
 @test "_pyenv_versions_installed lists version directories and preserves caller shell options" {
   mkdir -p "${PYENV_ROOT}/versions"
   run_with_lib '_pyenv_load versions
@@ -268,4 +312,21 @@ printf "opts:%s:%s:%s\n" \
 alias
 opts:off:off:off
 OUT
+}
+
+@test "pyenv code calls subcommands only where set -e applies" {
+  # See lib/pyenv.bash. Joins continued lines, then looks for calls in conditions
+  # and on the left of && and ||.
+  run awk '
+    FNR == 1 { cont = "" }
+    /^[[:space:]]*#/ { next }
+    { line = (cont != "" ? cont " " : "") $0 }
+    /(\|\||&&)[[:space:]]*$|\\$/ { cont = line; next }
+    { cont = "" }
+    line ~ /(^|[^A-Za-z_])(if|elif|while|until|!)[[:space:]][^;]*_pyenv_(run|exec|exec_own|try|capture|get_hooks)[[:space:]]/ ||
+    line ~ /_pyenv_(run|exec|exec_own|try|capture|get_hooks)[[:space:]][^#]*(\|\||&&)/ {
+      print FILENAME ":" FNR ": " line
+    }
+  ' "${_PYENV_INSTALL_PREFIX}"/lib/pyenv-*.bash "${_PYENV_INSTALL_PREFIX}/libexec/pyenv"
+  assert_success ""
 }
