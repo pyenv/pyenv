@@ -580,3 +580,188 @@ OUT
     assert_success
   done
 }
+
+stub_verify_python() {
+  local ver="$1"
+  shift
+  local missing=" $* "
+  mkdir -p "${INSTALL_ROOT}/bin"
+  executable "${INSTALL_ROOT}/bin/python${ver}" <<OUT
+#!$BASH
+if [ "\$1" = "-c" ]; then
+  case "$missing" in
+    *" \${2#import } "* )
+      echo "ModuleNotFoundError: No module named '\${2#import }'" >&2
+      exit 1
+      ;;
+  esac
+fi
+exit 0
+OUT
+}
+
+@test "default mode warns but succeeds when optional extensions are missing" {
+  stub_verify_python 3.10 ctypes sqlite3
+
+  DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_success
+  assert_output_contains "WARNING: The Python ctypes extension was not compiled. Missing the libffi lib?"
+  assert_output_contains "WARNING: The Python sqlite3 extension was not compiled. Missing the SQLite3 lib?"
+}
+
+@test "--strict fails when an optional extension is missing" {
+  stub_verify_python 3.10 ctypes
+
+  DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition --strict <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_failure
+  assert_output_contains "ERROR: The Python ctypes extension was not compiled. Missing the libffi lib?"
+  assert_output_contains "https://github.com/pyenv/pyenv/wiki/Common-build-problems"
+  assert_output_contains "BUILD FAILED"
+}
+
+@test "--strict enforces tkinter even when DISPLAY is unset" {
+  stub_verify_python 3.10 tkinter
+
+  DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_success ""
+
+  DISPLAY=":0" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_success
+  assert_output_contains "WARNING: The Python tkinter extension was not compiled and GUI subsystem has been detected. Missing the Tk toolkit?"
+
+  DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition --strict <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_failure
+  assert_output_contains "ERROR: The Python tkinter extension was not compiled. Missing the Tk toolkit?"
+  [[ "$output" != *"GUI subsystem"* ]]
+
+  DISPLAY=":0" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition --strict <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_failure
+  assert_output_contains "ERROR: The Python tkinter extension was not compiled and GUI subsystem has been detected. Missing the Tk toolkit?"
+
+  PYTHON_BUILD_STRICT=1 DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_failure
+  assert_output_contains "ERROR: The Python tkinter extension was not compiled. Missing the Tk toolkit?"
+  [[ "$output" != *"GUI subsystem"* ]]
+}
+
+@test "PYTHON_BUILD_STRICT fails when an optional extension is missing" {
+  stub_verify_python 3.10 ctypes
+
+  PYTHON_BUILD_STRICT=1 DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_failure
+  assert_output_contains "ERROR: The Python ctypes extension was not compiled. Missing the libffi lib?"
+  assert_output_contains "BUILD FAILED"
+
+  stub_verify_python 3.10
+
+  PYTHON_BUILD_STRICT=1 DISPLAY="" TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'DEF'
+PYTHON_BIN="${PREFIX_PATH}/bin/python3.10"
+build_package_verify_py310
+DEF
+  assert_success
+}
+
+prepare_strict_env_build() {
+  cd "$BATS_TEST_TMPDIR"
+  executable ./configure <<OUT
+#!$BASH
+printf 'configure strict=%s ext=%s\n' "\${PYTHON_BUILD_STRICT-<unset>}" "\${PYTHONSTRICTEXTENSIONBUILD-<unset>}"
+OUT
+  stub "$MAKE" \
+    ' : printf "make strict=%s ext=%s\n" "${PYTHON_BUILD_STRICT-<unset>}" "${PYTHONSTRICTEXTENSIONBUILD-<unset>}"' \
+    'install : printf "make-install strict=%s ext=%s\n" "${PYTHON_BUILD_STRICT-<unset>}" "${PYTHONSTRICTEXTENSIONBUILD-<unset>}"'
+}
+
+@test "--strict exports PYTHONSTRICTEXTENSIONBUILD=1 to build commands" {
+  prepare_strict_env_build
+  stub uname '-s : echo Linux'
+
+  PYTHON_BUILD_SKIP_HOMEBREW=1 PYTHON_BUILD_SKIP_MACPORTS=1 TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition --strict <<'DEF'
+exec 4<&1
+build_package_standard python
+DEF
+  assert_success
+  assert_line "configure strict=1 ext=1"
+  assert_line "make strict=1 ext=1"
+  assert_line "make-install strict=1 ext=1"
+  assert_output_contains "PYTHONSTRICTEXTENSIONBUILD=1"
+
+  unstub "$MAKE"
+  unstub uname
+}
+
+@test "PYTHON_BUILD_STRICT exports PYTHONSTRICTEXTENSIONBUILD=1 to build commands" {
+  prepare_strict_env_build
+  stub uname '-s : echo Linux'
+
+  PYTHON_BUILD_STRICT=1 PYTHONSTRICTEXTENSIONBUILD="" PYTHON_BUILD_SKIP_HOMEBREW=1 PYTHON_BUILD_SKIP_MACPORTS=1 TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'DEF'
+exec 4<&1
+build_package_standard python
+DEF
+  assert_success
+  assert_line "configure strict=1 ext=1"
+  assert_line "make strict=1 ext=1"
+  assert_line "make-install strict=1 ext=1"
+  assert_output_contains "PYTHONSTRICTEXTENSIONBUILD=1"
+
+  unstub "$MAKE"
+  unstub uname
+}
+
+@test "default mode does not set PYTHONSTRICTEXTENSIONBUILD and preserves user value" {
+  prepare_strict_env_build
+  stub uname '-s : echo Linux'
+
+  PYTHON_BUILD_SKIP_HOMEBREW=1 PYTHON_BUILD_SKIP_MACPORTS=1 TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'DEF'
+exec 4<&1
+build_package_standard python
+DEF
+  assert_success
+  assert_line "configure strict=<unset> ext=<unset>"
+  assert_line "make strict=<unset> ext=<unset>"
+  assert_line "make-install strict=<unset> ext=<unset>"
+  [[ "$output" != *"PYTHONSTRICTEXTENSIONBUILD"* ]]
+
+  unstub "$MAKE"
+  unstub uname
+
+  prepare_strict_env_build
+  stub uname '-s : echo Linux'
+
+  PYTHONSTRICTEXTENSIONBUILD=1 PYTHON_BUILD_SKIP_HOMEBREW=1 PYTHON_BUILD_SKIP_MACPORTS=1 TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition <<'DEF'
+exec 4<&1
+build_package_standard python
+DEF
+  assert_success
+  assert_line "configure strict=<unset> ext=1"
+  assert_line "make strict=<unset> ext=1"
+  assert_line "make-install strict=<unset> ext=1"
+  assert_output_contains "PYTHONSTRICTEXTENSIONBUILD=1"
+
+  unstub "$MAKE"
+  unstub uname
+}
