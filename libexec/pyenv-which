@@ -99,7 +99,7 @@ for version in ${versions[@]+"${versions[@]}"} "$system"; do
     fi
     PYENV_COMMAND_PATH="$version_path/bin/${PYENV_COMMAND}"
   fi
-  if [ -x "$PYENV_COMMAND_PATH" ]; then
+  if [[ -x "$PYENV_COMMAND_PATH" && -f "$PYENV_COMMAND_PATH" ]]; then
     break
   fi
 done
@@ -125,7 +125,7 @@ for script in "${scripts[@]}"; do
 done
 set -u
 
-if [ -x "$PYENV_COMMAND_PATH" ]; then
+if [[ -x "$PYENV_COMMAND_PATH" && -f "$PYENV_COMMAND_PATH" ]]; then
   echo "$PYENV_COMMAND_PATH"
 else
   if [ "${#nonexistent_versions[@]}" -gt 0 ]; then
