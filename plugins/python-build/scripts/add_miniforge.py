@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
-'Adds the latest miniforge and mambaforge releases.'
+"""Add missing Miniforge and Mambaforge definitions and print the release tags added."""
 from pathlib import Path
 import argparse
 import logging
 import os
-import string
+import re
 
 import requests
 
 logger = logging.getLogger(__name__)
-logging.basicConfig(level=logging.INFO)
 
 MINIFORGE_REPO = 'conda-forge/miniforge'
-DISTRIBUTIONS = ['miniforge']
-DISTRIBUTIONS_PRE25  = ['miniforge', 'mambaforge']
+RELEASES_URL = f'https://api.github.com/repos/{MINIFORGE_REPO}/releases'
 
 SKIPPED_RELEASES = [
     '4.13.0-0',     #has no Mambaforge. We already generated scripts for Miniforge
@@ -41,7 +39,7 @@ esac
 """.lstrip()
 
 install_line_fmt = """
-"{os}-{arch}" )
+"{platform}" )
   install_script "{filename}" "{url}#{sha}" "miniconda" verify_py{py_version}
   ;;
 """.strip()
@@ -49,38 +47,9 @@ install_line_fmt = """
 here = Path(__file__).resolve()
 out_dir: Path = here.parent.parent / "share" / "python-build"
 
-def download_sha(url):
-    logger.info(f'Downloading SHA file {url}')
-    tup = tuple(reversed(requests.get(url).text.replace('./', '').rstrip().split()))
-    logger.debug(f'Got {tup}')
-    return tup
-
-def create_spec(filename, sha, url):
-    flavor_with_suffix, version, subversion, os, arch = filename.replace('.sh', '').split('-')
-    suffix = flavor_with_suffix[-1]
-
-    if suffix in string.digits:
-        flavor = flavor_with_suffix[:-1]
-    else:
-        flavor = flavor_with_suffix
-
-    spec = {
-        'filename': filename,
-        'sha': sha,
-        'url': url,
-        'py_version': py_version(version),
-        'flavor': flavor,
-        'os': os,
-        'arch': arch,
-        'installer_filename': f'{flavor_with_suffix.lower()}-{version}-{subversion}',
-    }
-
-    logger.debug(f'Created spec {spec}')
-
-    return spec
 
 def version_tuple(version):
-    return tuple(int(part) for part in version.split('-')[0].split("."))
+    return tuple(int(part) for part in version.replace("-", ".").split("."))
 
 def py_version(version):
     """Suffix for `verify_pyXXX` to call in the generated build script"""
@@ -103,69 +72,95 @@ def py_version(version):
         return "310"
     raise ValueError("Bundled Python version unknown for release `%s'"%version)
 
-def supported(filename):
-    return ('pypy' not in filename) and ('Windows' not in filename) and (not filename.endswith('.pkg'))
 
-def add_version(release, distributions):
-    tag_name = release['tag_name']
-    download_urls = { f['name']: f['browser_download_url'] for f in release['assets'] }
-    # can assume that sha files are named similar to release files so can also check supported(on their names)
-    shas = dict([download_sha(url) for (name, url) in download_urls.items()
-        if name.endswith('.sha256') and supported(os.path.splitext(name)[0]) and tag_name in name])
-    specs = [create_spec(filename, sha, download_urls[filename]) for (filename, sha) in shas.items() if supported(filename)]
-
-
-    for distribution in distributions:
-        distribution_specs = [spec for spec in specs if distribution in spec['flavor'].lower()]
-        count = len(distribution_specs)
-
-        if count > 0:
-            output_file = out_dir / distribution_specs[0]['installer_filename']
-
-            logger.info(f'Writing {count} specs for {distribution} to {output_file}')
-
-            script_str = install_script_fmt.format(
-                install_lines="\n".join([install_line_fmt.format_map(s) for s in distribution_specs]),
-                flavor=distribution_specs[0]['flavor'],
-            )
-
-            with open(output_file, 'w') as f:
-                f.write(script_str)
-        else:
-            logger.info(f'Did not find specs for {distribution}')
+def list_releases(session):
+    url = RELEASES_URL
+    params = {"per_page": 100}
+    token = os.environ.get("GITHUB_TOKEN")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    while url:
+        response = session.get(url, params=params, headers=headers, timeout=30)
+        response.raise_for_status()
+        for release in response.json():
+            tag = release["tag_name"]
+            if release["draft"] or release["prerelease"] or tag in SKIPPED_RELEASES:
+                continue
+            if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-[0-9]+", tag) and version_tuple(tag) >= (4, 14):
+                yield release
+        url = response.links.get("next", {}).get("url")
+        params = None
 
 
-def main():
-    for release in requests.get(f'https://api.github.com/repos/{MINIFORGE_REPO}/releases').json():
-        version = release['tag_name']
+def download_sha(session, url, filename):
+    response = session.get(url, timeout=30)
+    response.raise_for_status()
+    fields = response.text.split()
+    if len(fields) == 2:
+        digest, name = fields
+        expected_names = (filename, "./" + filename, "*" + filename, "*./" + filename)
+        if name in expected_names and re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            return digest.lower()
+    raise ValueError(f"Invalid checksum for {filename}")
 
-        if version in SKIPPED_RELEASES:
+
+def render_definition(session, assets, flavor, tag):
+    prefix = f"{flavor}-{tag}-"
+    by_platform = {}
+    for asset in assets:
+        name = asset["name"]
+        if not name.startswith(prefix):
             continue
+        platform, _, extension = name[len(prefix):].partition(".")
+        if extension in ("sh", "sh.sha256") and re.fullmatch(r"(?:Linux|MacOSX)-[A-Za-z0-9_]+", platform):
+            by_platform.setdefault(platform, {})[extension] = asset["browser_download_url"]
 
-        logger.debug(f'Looking for {version} in {out_dir}')
+    if not by_platform:
+        raise ValueError(f"No Unix installers for {flavor} {tag}")
 
-        # mambaforge is retired https://github.com/conda-forge/miniforge/releases/tag/24.11.2-0
-        if version_tuple(version) >= (24, 11, 2):
-            distributions = DISTRIBUTIONS
-        else:
-            distributions = DISTRIBUTIONS_PRE25
+    lines = []
+    python = py_version(tag)
+    for platform, files in sorted(by_platform.items()):
+        filename = f"{prefix}{platform}.sh"
+        if "sh" not in files or "sh.sha256" not in files:
+            raise ValueError(f"Incomplete {flavor} release: expected both {filename} and {filename}.sha256")
+        lines.append(install_line_fmt.format(
+            platform=platform, filename=filename, url=files["sh"],
+            sha=download_sha(session, files["sh.sha256"], filename), py_version=python,
+        ))
+    return install_script_fmt.format(install_lines="\n".join(lines), flavor=flavor.rstrip("3"))
 
-        if any(not list(out_dir.glob(f'{distribution}*-{version}')) for distribution in distributions):
-            logger.info(f'Downloading {version}')
-            add_version(release, distributions)
 
-if __name__ == '__main__':
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "-d", "--dry-run", action="store_true",
-        help="Do not write scripts, just report them to stdout",
-    )
-    parser.add_argument(
-        "-v", "--verbose", action="store_true", default=0,
-        help="Increase verbosity of logging",
-    )
-    parsed = parser.parse_args()
+    parser.add_argument("-d", "--dry-run", action="store_true", help="Print the definitions without writing them")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Increase logging verbosity")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
 
-    if parsed.verbose: logging.getLogger.setLevel(logging.DEBUG)
+    pending = {}
+    added = set()
+    with requests.Session() as session:
+        for release in list_releases(session):
+            tag = release["tag_name"]
+            # Mambaforge was retired in 24.11.2-0.
+            flavors = ("Miniforge3", "Mambaforge") if version_tuple(tag) < (24, 11, 2) else ("Miniforge3",)
+            for flavor in flavors:
+                path = out_dir / f"{flavor.lower()}-{tag}"
+                if not path.exists():
+                    pending[path] = render_definition(session, release["assets"], flavor, tag)
+                    added.add(tag)
 
+    for path, script in sorted(pending.items()):
+        if args.dry_run:
+            print(f"---- DRY RUN SCRIPT FOR {path} ----")
+            print(script, end="")
+        else:
+            logger.info("Writing %s", path.name)
+            with path.open("x", encoding="utf-8", newline="\n") as output:
+                output.write(script)
+    if added and not args.dry_run:
+        print(", ".join(sorted(added, key=version_tuple)))
+
+
+if __name__ == "__main__":
     main()
