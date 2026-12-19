@@ -2146,3 +2146,117 @@ DEF
   assert_success
   assert_output "-L${INSTALL_ROOT}/lib"
 }
+
+@test "--with-openssl replaces option with compiler flags when libssl is in lib64" {
+  local openssl_prefix="$BATS_TEST_TMPDIR/openssl-src"
+  mkdir -p "$openssl_prefix/include/openssl" "$openssl_prefix/lib64/pkgconfig"
+  touch "$openssl_prefix/lib64/libssl.so.3"
+  cached_tarball "Python-3.6.2"
+  stub uname '-s : echo Linux'
+  stub_make_install
+
+  export PYTHON_CONFIGURE_OPTS="--with-openssl=$openssl_prefix --enable-optimizations"
+  run_inline_definition <<'DEF'
+install_package "Python-3.6.2" "http://python.org/ftp/python/3.6.2/Python-3.6.2.tar.gz"
+DEF
+  assert_success
+  unstub uname
+  unstub make
+
+  assert_build_log <<OUT
+Python-3.6.2: CFLAGS="" CPPFLAGS="-I$openssl_prefix/include -I${BATS_TEST_TMPDIR}/install/include" LDFLAGS="-L$openssl_prefix/lib64 -Wl,-rpath,$openssl_prefix/lib64 -L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib" PKG_CONFIG_PATH="$openssl_prefix/lib64/pkgconfig"
+Python-3.6.2: --prefix=${BATS_TEST_TMPDIR}/install --enable-shared --libdir=${BATS_TEST_TMPDIR}/install/lib --enable-optimizations
+make -j 2
+make install
+OUT
+}
+
+@test "--with-openssl is kept unchanged when libssl is in standard lib directory" {
+  local openssl_prefix="$BATS_TEST_TMPDIR/openssl-std"
+  mkdir -p "$openssl_prefix/include" "$openssl_prefix/lib" "$openssl_prefix/lib64"
+  touch "$openssl_prefix/lib/libssl.so.3" "$openssl_prefix/lib64/libssl.so.3"
+  cached_tarball "Python-3.6.2"
+  stub uname '-s : echo Linux'
+  stub_make_install
+
+  export PYTHON_CONFIGURE_OPTS="--with-openssl=$openssl_prefix"
+  run_inline_definition <<'DEF'
+install_package "Python-3.6.2" "http://python.org/ftp/python/3.6.2/Python-3.6.2.tar.gz"
+DEF
+  assert_success
+  unstub uname
+  unstub make
+
+  assert_build_log <<OUT
+Python-3.6.2: CFLAGS="" CPPFLAGS="-I${BATS_TEST_TMPDIR}/install/include" LDFLAGS="-L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib" PKG_CONFIG_PATH=""
+Python-3.6.2: --prefix=${BATS_TEST_TMPDIR}/install --enable-shared --libdir=${BATS_TEST_TMPDIR}/install/lib --with-openssl=$openssl_prefix
+make -j 2
+make install
+OUT
+}
+
+@test "--with-openssl honors --with-openssl-rpath=no for multilib lib64 prefix" {
+  local openssl_prefix="$BATS_TEST_TMPDIR/openssl-norpath"
+  mkdir -p "$openssl_prefix/include" "$openssl_prefix/lib64"
+  touch "$openssl_prefix/lib64/libssl.a"
+  cached_tarball "Python-3.6.2"
+  stub uname '-s : echo Linux'
+  stub_make_install
+
+  export CONFIGURE_OPTS="--with-openssl=$openssl_prefix --with-openssl-rpath=no"
+  run_inline_definition <<'DEF'
+install_package "Python-3.6.2" "http://python.org/ftp/python/3.6.2/Python-3.6.2.tar.gz"
+DEF
+  assert_success
+  unstub uname
+  unstub make
+
+  assert_build_log <<OUT
+Python-3.6.2: CFLAGS="" CPPFLAGS="-I$openssl_prefix/include -I${BATS_TEST_TMPDIR}/install/include" LDFLAGS="-L$openssl_prefix/lib64 -L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib" PKG_CONFIG_PATH=""
+Python-3.6.2: --prefix=${BATS_TEST_TMPDIR}/install --enable-shared --libdir=${BATS_TEST_TMPDIR}/install/lib
+make -j 2
+make install
+OUT
+}
+
+@test "--with-openssl fails when multiple multilib directories contain libssl" {
+  local openssl_prefix="$BATS_TEST_TMPDIR/openssl-multi"
+  mkdir -p "$openssl_prefix/include" "$openssl_prefix/lib32" "$openssl_prefix/lib64"
+  touch "$openssl_prefix/lib32/libssl.so.3" "$openssl_prefix/lib64/libssl.so.3"
+  cached_tarball "Python-3.6.2"
+  stub uname '-s : echo Linux' '-sr : echo Linux 6.0'
+
+  export PYTHON_CONFIGURE_OPTS="--with-openssl=$openssl_prefix"
+  run_inline_definition <<'DEF'
+install_package "Python-3.6.2" "http://python.org/ftp/python/3.6.2/Python-3.6.2.tar.gz"
+DEF
+  assert_failure
+  assert_output_contains "multiple OpenSSL library directories found under $openssl_prefix"
+  assert_output_contains "pass CPPFLAGS and LDFLAGS explicitly instead of --with-openssl"
+  refute test -e "$INSTALL_ROOT/build.log"
+  unstub uname
+}
+
+@test "--with-openssl handles separate prefix argument with spaces in lib64 path" {
+  local openssl_prefix="$BATS_TEST_TMPDIR/my openssl"
+  mkdir -p "$openssl_prefix/include" "$openssl_prefix/lib64"
+  touch "$openssl_prefix/lib64/libssl.so"
+  cached_tarball "Python-3.6.2"
+  stub uname '-s : echo Linux'
+  stub_make_install
+
+  export PYTHON_CONFIGURE_OPTS="--with-openssl '$openssl_prefix'"
+  run_inline_definition <<'DEF'
+install_package "Python-3.6.2" "http://python.org/ftp/python/3.6.2/Python-3.6.2.tar.gz"
+DEF
+  assert_success
+  unstub uname
+  unstub make
+
+  assert_build_log <<OUT
+Python-3.6.2: CFLAGS="" CPPFLAGS="'-I$openssl_prefix/include' -I${BATS_TEST_TMPDIR}/install/include" LDFLAGS="'-L$openssl_prefix/lib64' '-Wl,-rpath,$openssl_prefix/lib64' -L${BATS_TEST_TMPDIR}/install/lib -Wl,-rpath,${BATS_TEST_TMPDIR}/install/lib" PKG_CONFIG_PATH=""
+Python-3.6.2: --prefix=${BATS_TEST_TMPDIR}/install --enable-shared --libdir=${BATS_TEST_TMPDIR}/install/lib
+make -j 2
+make install
+OUT
+}
