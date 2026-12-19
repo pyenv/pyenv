@@ -1060,6 +1060,45 @@ DEF
   unstub brew
 }
 
+assert_homebrew_openssl_not_overridden() {
+  local flags_var="$1"
+  local brew_prefix="$BATS_TEST_TMPDIR/brew-prefix"
+  local openssl11_dir="$BATS_TEST_TMPDIR/homebrew-openssl11"
+  mkdir -p "$brew_prefix/include/openssl" "$openssl11_dir"
+  touch "$brew_prefix/include/openssl/ssl.h"
+
+  stub uname '-s : echo Darwin'
+  stub sw_vers '-productVersion : echo 1010'
+  stub brew "--prefix openssl@1.1 : echo '$openssl11_dir'"
+  export PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA="openssl@1.1"
+  export "$flags_var=-I$brew_prefix/include"
+
+  run_inline_definition <<'DEF'
+function /usr/bin/openssl() { echo "LibreSSL 3.3.6"; }
+export PYTHON_BUILD_CONFIGURE_WITH_OPENSSL=1
+has_broken_mac_openssl || true
+printf '%s\n' "${PYTHON_CONFIGURE_OPTS_ARRAY[@]}"
+DEF
+  assert_success
+  assert_output <<OUT
+python-build: use openssl@1.1 from homebrew
+--enable-shared
+--libdir=$INSTALL_ROOT/lib
+--with-openssl=$openssl11_dir
+OUT
+  unstub uname
+  unstub sw_vers
+  unstub brew
+}
+
+@test "OpenSSL headers in CFLAGS do not override PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA" {
+  assert_homebrew_openssl_not_overridden CFLAGS
+}
+
+@test "OpenSSL headers in CPPFLAGS do not override PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA" {
+  assert_homebrew_openssl_not_overridden CPPFLAGS
+}
+
 @test "readline is not linked from Homebrew when explicitly defined" {
   cached_tarball "Python-3.6.2"
 
@@ -1102,8 +1141,11 @@ assert_custom_header_flags() {
   run_inline_definition <<DEF
 case "$flags_source" in
   global) CPPFLAGS="-DOTHER -I$custom_prefix/include" ;;
+  global-cflags) CFLAGS="-O2 -I$custom_prefix/include" ;;
   package) PYTHON_CPPFLAGS="-DOTHER -I$custom_prefix/include" ;;
+  package-cflags) PYTHON_CFLAGS="-O2 -I$custom_prefix/include" ;;
   configure) CONFIGURE_OPTS="CPPFLAGS=-I$custom_prefix/include" ;;
+  configure-cflags) CONFIGURE_OPTS="CFLAGS=-I$custom_prefix/include" ;;
   package-configure) PYTHON_CONFIGURE_OPTS="CPPFLAGS=-I$custom_prefix/include" ;;
   configure-array) package_option python configure "CPPFLAGS=-I$custom_prefix/include -DOTHER" ;;
   make-array) package_option python make "CPPFLAGS=-I$custom_prefix/include" ;;
@@ -1117,13 +1159,28 @@ DEF
   assert_success
 }
 
+@test "custom dependency headers are found in global CFLAGS" {
+  assert_custom_header_flags global-cflags
+  assert_success
+}
+
 @test "custom dependency headers are found in package CPPFLAGS" {
   assert_custom_header_flags package
   assert_success
 }
 
+@test "custom dependency headers are found in package CFLAGS" {
+  assert_custom_header_flags package-cflags
+  assert_success
+}
+
 @test "custom dependency headers are found in global configure options" {
   assert_custom_header_flags configure
+  assert_success
+}
+
+@test "custom dependency headers are found in global configure CFLAGS options" {
+  assert_custom_header_flags configure-cflags
   assert_success
 }
 
