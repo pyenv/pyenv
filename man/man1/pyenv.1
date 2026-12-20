@@ -268,7 +268,8 @@ $ pyenv local \-\-unset
 .fi
 .IP "" 0
 .P
-Previous versions of pyenv stored local version specifications in a file named \fB\.pyenv\-version\fR\. For backwards compatibility, pyenv will read a local version specified in an \fB\.pyenv\-version\fR file, but a \fB\.python\-version\fR file in the same directory will take precedence\.
+Current pyenv does not read \fB\.pyenv\-version\fR files used by older versions\.
+If a project still uses one, copy its version entries into \fB\.python\-version\fR\.
 .P
 You can specify multiple versions as local Python at once\.
 .P
