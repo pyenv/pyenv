@@ -182,11 +182,11 @@ after_install() {
 
 # Plan cleanup on unsuccessful installation.
 cleanup() {
-  [ -z "${PREFIX_EXISTS}" ] && rm -rf "$PREFIX"
+  [ -z "${PREFIX_EXISTS}" ] && rm -rf "${CLEANUP_PREFIX:-$PREFIX}"
 }
 
+CLEANUP_PREFIX=
 trap cleanup SIGINT
-
 
 OLDIFS="$IFS"
 IFS=$'\n' scripts=(`pyenv-hooks install`)

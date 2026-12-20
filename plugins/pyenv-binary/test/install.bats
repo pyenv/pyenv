@@ -190,10 +190,15 @@ SH
 
 @test "a failed installation leaves neither a package nor a version" {
   create_definition 'mkdir "$PREFIX_PATH/bin"; exit 1'
+  create_hook install redirect.bash <<'SH'
+after_install 'PREFIX="$PYENV_ROOT/other"; mkdir "$PREFIX"'
+SH
 
   run pyenv-binary-install 3.14.7
   assert_failure
+  assert [ -d "$PYENV_ROOT/other" ]
   assert_equal "" "$(ls -A "$PYENV_ROOT/binaries")"
+  assert [ ! -e "$PYENV_ROOT/versions/3.14.7" ]
   assert [ ! -L "$PYENV_ROOT/versions/3.14.7" ]
 }
 

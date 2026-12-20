@@ -2,19 +2,17 @@
 PYENV_HOOK_PATH="${PYENV_HOOK_PATH#*:}"
 
 use_binary_prefix() {
-  binary_prefix="$PYENV_ROOT/binaries/$VERSION_NAME"
+  local binary_prefix="$PYENV_ROOT/binaries/$VERSION_NAME"
   mkdir "$binary_prefix"
-  trap 'PREFIX="$binary_prefix" cleanup' SIGINT
+  CLEANUP_PREFIX="$binary_prefix"
   # pyenv-install doesn't clean up if another before_install hook fails
-  trap 'rmdir "$binary_prefix" 2>/dev/null || true' EXIT
+  trap 'rmdir "$CLEANUP_PREFIX" 2>/dev/null || true' EXIT
   PREFIX="$(cd "$binary_prefix" && pwd -P)"
 }
 
 link_binary_version() {
-  if [ "$STATUS" -ne 0 ]; then
-    PREFIX="$binary_prefix"
-  elif ! pyenv-link-version --quiet "$PREFIX" "$VERSION_ALIAS"; then
-    PREFIX="$binary_prefix" cleanup
+  if [ "$STATUS" -eq 0 ] && ! pyenv-link-version --quiet "$PREFIX" "$VERSION_ALIAS"; then
+    cleanup
     exit 1
   fi
 }
