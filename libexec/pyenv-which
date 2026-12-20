@@ -52,7 +52,7 @@ remove_from_path() {
   for path_to_remove in "${paths_to_remove[@]}"; do
     while true; do
       path_before="$result"
-      result="${result//:$path_to_remove:/:}"
+      result=${result//:"$path_to_remove":/:}
       if [[ ${#path_before} == "${#result}" ]]; then break; fi
     done
   done
