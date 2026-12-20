@@ -51,9 +51,6 @@ configured local version. You can also unset the local version:
 
     $ pyenv local --unset
 
-Current pyenv does not read `.pyenv-version` files used by older versions.
-If a project still uses one, copy its version entries into `.python-version`.
-
 
 ### `pyenv local` (advanced)
 
