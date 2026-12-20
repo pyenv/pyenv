@@ -178,7 +178,9 @@ SH
 
 @test "can retry after a before_install hook fails" {
   create_definition 'mkdir "$PREFIX_PATH/bin"'
-  create_hook install fail.bash <<< "before_install 'exit 5'"
+  create_hook install fail.bash <<'SH'
+before_install 'touch "$PREFIX/partial"; exit 5'
+SH
 
   run pyenv-binary-install 3.14.7
   assert_equal 5 "$status"

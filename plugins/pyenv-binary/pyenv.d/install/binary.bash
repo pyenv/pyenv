@@ -6,11 +6,12 @@ use_binary_prefix() {
   mkdir "$binary_prefix"
   CLEANUP_PREFIX="$binary_prefix"
   # pyenv-install doesn't clean up if another before_install hook fails
-  trap 'rmdir "$CLEANUP_PREFIX" 2>/dev/null || true' EXIT
+  trap cleanup EXIT
   PREFIX="$(cd "$binary_prefix" && pwd -P)"
 }
 
 link_binary_version() {
+  trap - EXIT
   if [ "$STATUS" -eq 0 ] && ! pyenv-link-version --quiet "$PREFIX" "$VERSION_ALIAS"; then
     cleanup
     exit 1
