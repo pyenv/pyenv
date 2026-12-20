@@ -54,6 +54,9 @@ _setup() {
 
   run pyenv-uninstall -f 3.14.7
   assert_equal 5 "$status"
+  assert [ ! -e "$package" ]
+  assert [ -L "$PYENV_ROOT/versions/3.14.7" ]
+
   run pyenv-uninstall -f 3.14.7 external
   assert_success
   assert [ ! -L "$PYENV_ROOT/versions/3.14.7" ]
