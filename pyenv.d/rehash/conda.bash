@@ -59,14 +59,12 @@ if conda_exists; then
         fi
       done
     else
-      local shim
-      local shims=()
-      for shim in ${registered_shims}; do
-        if ! conda_shim "${shim}" 1>&2; then
-          shims[${#shims[*]}]="${shim}"
+      local i
+      for i in "${!registered_shims[@]}"; do
+        if conda_shim "${registered_shims[i]}" 1>&2; then
+          unset 'registered_shims[i]'
         fi
       done
-      registered_shims=" ${shims[@]:-} "
     fi
   }
 
