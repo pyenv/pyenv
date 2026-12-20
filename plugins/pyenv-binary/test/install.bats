@@ -218,6 +218,23 @@ SH
   assert [ ! -e "$PYENV_ROOT/binaries/3.14.7-ubuntu-24.04-x86_64" ]
 }
 
+@test "a failed build or link leaves another hook's prefix intact" {
+  mkdir -p "$PYENV_ROOT/other"
+  touch "$PYENV_ROOT/other/keep"
+  create_hook install redirect.bash <<'SH'
+before_install 'PREFIX="$PYENV_ROOT/other"'
+SH
+
+  local definition
+  for definition in 'exit 1' 'mkdir -p "$PYENV_ROOT/versions/3.14.7"'; do
+    create_definition "$definition"
+    run pyenv-binary-install 3.14.7
+    assert_failure
+    assert [ -f "$PYENV_ROOT/other/keep" ]
+    assert [ ! -e "$PYENV_ROOT/binaries/3.14.7-ubuntu-24.04-x86_64" ]
+  done
+}
+
 @test "an installation started by a hook uses its own prefix" {
   create_definition 'mkdir "$PREFIX_PATH/bin"'
   echo 'mkdir -p "$PREFIX_PATH/bin"' > "$BATS_TEST_TMPDIR/nested"
