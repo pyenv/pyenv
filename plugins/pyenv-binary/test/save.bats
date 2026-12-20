@@ -49,6 +49,19 @@ platform() {
   assert_line 0 "3.12.7/"
 }
 
+@test "packages the target of a linked version" {
+  local package="$PYENV_ROOT/binaries/3.12.7-custom"
+  mkdir -p "$package/bin" "$PYENV_ROOT/versions"
+  ln -s "$package" "$PYENV_ROOT/versions/3.12.7"
+  local out="${BATS_TEST_TMPDIR}/dist"
+
+  run pyenv-binary-save "3.12.7" "$out" --name custom
+  assert_success
+  tar -xJf "$out/custom.tar.xz" -C "$out"
+  assert [ -d "$out/3.12.7-custom/bin" ]
+  grep -Fx "build_prefix=$package" "$out/custom.meta"
+}
+
 @test "uses an explicit package name" {
   create_version "3.12.7"
   local out="${BATS_TEST_TMPDIR}/dist"

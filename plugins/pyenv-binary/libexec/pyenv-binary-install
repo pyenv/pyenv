@@ -5,8 +5,8 @@
 # Usage: pyenv binary install <version>
 #
 #   Resolves <version> like `pyenv install' does, then installs the package
-#   that `pyenv binary find' reports for it from pyenv.github.io. Ordinary
-#   `pyenv install' is unchanged.
+#   selected by `pyenv binary find' into `$PYENV_ROOT/binaries' and links
+#   <version> to it.
 #
 set -euo pipefail
 [ -n "${PYENV_DEBUG:-}" ] && set -x
@@ -23,6 +23,17 @@ fi
 version="$(pyenv-latest -f -k "$1")"
 selection="$(pyenv-binary-find "$version")"
 IFS=$'\t' read -r entry expected_sha <<< "$selection"
+
+for path in "$PYENV_ROOT/versions/$version" "$PYENV_ROOT/binaries/$entry"; do
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    echo "pyenv-binary: $path already exists" >&2
+    exit 1
+  fi
+done
+mkdir -p "$PYENV_ROOT/binaries"
+
+# Link the version before other after_install hooks use it
+export PYENV_HOOK_PATH="${BASH_SOURCE%/*}/../pyenv.d:$PYENV_HOOK_PATH"
 
 for definition in "$PYENV_ROOT"/plugins/*/share/pyenv-binary/definitions/"$entry"; do
   [ -f "$definition" ] || continue
