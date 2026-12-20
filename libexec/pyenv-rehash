@@ -160,15 +160,11 @@ if ((${BASH_VERSINFO[0]} > 3)); then
     done
   }
 
-  # Once the registered shims have been installed, we make a second pass
-  # over the contents of the shims directory. Any file that is present
-  # in the directory but has not been registered as a shim should be
-  # removed.
-  remove_stale_shims() {
+  collect_stale_shims() {
     local shim
     for shim in "$SHIM_PATH"/*; do
       if [[ ! ${registered_shims["${shim##*/}"]:-} ]]; then
-        rm -f "$shim"
+        stale_shims+=("$shim")
       fi
     done
   }
@@ -194,16 +190,28 @@ else # Same for bash < 4.
       done
     }
 
-    remove_stale_shims() {
+    collect_stale_shims() {
       local shim IFS=/
       local names="/${registered_shims[*]-}/"
       for shim in "$SHIM_PATH"/*; do
         if [[ "$names" != *"/${shim##*/}/"* ]]; then
-          rm -f "$shim"
+          stale_shims+=("$shim")
         fi
       done
     }
 fi
+
+# After hooks have registered their shims, remove only the unregistered ones.
+remove_stale_shims() {
+  local -a stale_shims=()
+  local i batch_size=16
+  collect_stale_shims
+  # Avoid one rm per executable after uninstalling a version. Bound the
+  # argument list even when PYENV_ROOT is long and many shims are stale.
+  for ((i = 0; i < ${#stale_shims[@]}; i += batch_size)); do
+    rm -f "${stale_shims[@]:i:batch_size}"
+  done
+}
 
 shopt -s nullglob
 

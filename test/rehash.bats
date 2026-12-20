@@ -100,6 +100,29 @@ OUT
   assert [ ! -e "${PYENV_ROOT}/shims/oldshim1" ]
 }
 
+@test "removes stale shims in batches and keeps registered names intact" {
+  mkdir -p "${PYENV_ROOT}/shims"
+  touch "${PYENV_ROOT}/shims/old "{1..33} "${PYENV_ROOT}/shims/old *"
+  create_alt_executable_in_version "3.4" "old tool"
+  export REAL_RM="$(type -P rm)"
+  create_stub rm <<'SH'
+if [[ $2 == "$PYENV_ROOT/shims/old "* ]]; then
+  echo "$#" >> "$BATS_TEST_TMPDIR/removals"
+fi
+exec "$REAL_RM" "$@"
+SH
+
+  run pyenv-rehash
+  assert_success ""
+  run ls "${PYENV_ROOT}/shims"
+  assert_success "old tool"
+  run cat "$BATS_TEST_TMPDIR/removals"
+  assert_success
+  # More than one batch, but not one invocation per stale shim.
+  assert [ "${#lines[@]}" -gt 1 ]
+  assert [ "${#lines[@]}" -lt 34 ]
+}
+
 @test "repairs an overwritten shim after the first shim" {
   create_alt_executable_in_version "3.4" "aaa"
   create_alt_executable_in_version "3.4" "python"
