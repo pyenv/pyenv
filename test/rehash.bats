@@ -104,10 +104,12 @@ OUT
   mkdir -p "${PYENV_ROOT}/shims"
   touch "${PYENV_ROOT}/shims/old "{1..33} "${PYENV_ROOT}/shims/old *"
   create_alt_executable_in_version "3.4" "old tool"
-  export REAL_RM="$(type -P rm)"
+  REAL_RM="$(type -P rm)"
+  export REAL_RM
   create_stub rm <<'SH'
 if [[ $2 == "$PYENV_ROOT/shims/old "* ]]; then
-  echo "$#" >> "$BATS_TEST_TMPDIR/removals"
+  # Count the paths, excluding the -f flag.
+  echo "$(( $# - 1 ))" >> "$BATS_TEST_TMPDIR/removals"
 fi
 exec "$REAL_RM" "$@"
 SH
@@ -118,9 +120,11 @@ SH
   assert_success "old tool"
   run cat "$BATS_TEST_TMPDIR/removals"
   assert_success
-  # More than one batch, but not one invocation per stale shim.
-  assert [ "${#lines[@]}" -gt 1 ]
-  assert [ "${#lines[@]}" -lt 34 ]
+  assert_output <<OUT
+16
+16
+2
+OUT
 }
 
 @test "repairs an overwritten shim after the first shim" {
