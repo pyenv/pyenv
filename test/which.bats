@@ -67,6 +67,22 @@ SH
   assert_success "${PYENV_TEST_DIR}/bin/kill-all-humans"
 }
 
+@test "searches PATH entries with a tilde in the name for system version" {
+  create_executable "${PYENV_TEST_DIR}/com~apple~CloudDocs/bin" "kill-all-humans"
+
+  PATH="${PYENV_ROOT}/shims:${PYENV_TEST_DIR}/com~apple~CloudDocs/bin:$PATH" \
+    PYENV_VERSION=system run pyenv-which kill-all-humans
+  assert_success "${PYENV_TEST_DIR}/com~apple~CloudDocs/bin/kill-all-humans"
+}
+
+@test "expands a tilde at the start of PATH entries for system version" {
+  create_executable "${HOME}/bin" "kill-all-humans"
+  create_executable "${HOME}/shims" "kill-all-humans"
+
+  PATH="~/shims:~/bin:$PATH" PYENV_ROOT="$HOME" PYENV_VERSION=system run pyenv-which kill-all-humans
+  assert_success "${HOME}/bin/kill-all-humans"
+}
+
 @test "doesn't include current directory in PATH search" {
   bats_require_minimum_version 1.5.0
   create_executable "$PYENV_TEST_DIR" kill-all-humans

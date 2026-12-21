@@ -48,7 +48,11 @@ remove_from_path() {
   local -a paths_to_remove
   IFS=: read -r -a paths_to_remove <<< "$1"
   local path_to_remove path_before
-  local result=":${PATH//\~/${HOME:-}}:"
+  local result=":${PATH}:"
+  # `~' only stands for the home directory at the start of an entry.
+  # Elsewhere, it's a part of a name
+  result="${result//:\~\//:${HOME:-}/}"
+  result="${result//:\~:/:${HOME:-}:}"
   for path_to_remove in "${paths_to_remove[@]}"; do
     while true; do
       path_before="$result"
