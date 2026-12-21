@@ -1,5 +1,3 @@
-PROTOTYPE_SOURCE_SHIM_PATH="${SHIM_PATH}/.pyenv-source-shim"
-
 shims=()
 shopt -s nullglob
 for shim in $(sort -u "${BASH_SOURCE%/*}/source.d/"*".list" | sed -e 's/#.*$//' -e '/^[[:space:]]*$/d'); do
@@ -10,22 +8,22 @@ done
 shopt -u nullglob
 eval "source_shim(){ case \"\${1##*/}\" in ${shims[@]} *)return 1;;esac;}"
 
-cat > "${PROTOTYPE_SOURCE_SHIM_PATH}" <<SH
-[ -n "\$PYENV_DEBUG" ] && set -x
-export PYENV_ROOT="${PYENV_ROOT}"
-program="\$("$(command -v pyenv)" which "\${BASH_SOURCE##*/}")"
-if [ -e "\${program}" ]; then
-  . "\${program}" "\$@"
+# The shims are already executable. Write the replacement in place instead of
+# creating a temporary file and invoking cp for each sourceable shim.
+printf -v source_shim_contents '[ -n "$PYENV_DEBUG" ] && set -x
+export PYENV_ROOT="%s"
+program="$("%s" which "${BASH_SOURCE##*/}")"
+if [ -e "${program}" ]; then
+  . "${program}" "$@"
 fi
-SH
-chmod +x "${PROTOTYPE_SOURCE_SHIM_PATH}"
+' "$PYENV_ROOT" "$(command -v pyenv)"
 
 shopt -s nullglob
 for shim in "${SHIM_PATH}/"*; do
-  if source_shim "${shim}"; then
-    cp "${PROTOTYPE_SOURCE_SHIM_PATH}" "${shim}"
+  if source_shim "$shim" && [[ -f "$shim" ]]; then
+    printf '%s' "$source_shim_contents" >| "$shim"
   fi
 done
 shopt -u nullglob
 
-rm -f "${PROTOTYPE_SOURCE_SHIM_PATH}"
+unset source_shim_contents
