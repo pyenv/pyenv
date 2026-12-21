@@ -1577,6 +1577,7 @@ pypy_architecture() {
     "ppc64le" ) echo "linux-ppc64le" ;;
     "x86_64" ) echo "linux64" ;;
     "aarch64" ) echo "linux-aarch64" ;;
+    "s390x" ) echo "s390x" ;;
     * ) return 1 ;;
     esac
     ;;
