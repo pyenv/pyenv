@@ -175,7 +175,8 @@ You can set certain environment variables to control the build process.
 * `PYTHON_BUILD_CACHE_PATH`, if set, specifies a directory to use for caching
   downloaded package files.
 * `PYTHON_BUILD_MIRROR_URL` overrides the default mirror URL root to one of your
-  choosing.
+  choosing, or maps the original download URLs to mirrors with `<prefix>|<replacement>` pairs
+  (see [Package download mirrors](#package-download-mirrors)).
 * `PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM`, if set, changes the expected mirror structure
   to a regular mirror of https://www.python.org/ftp/python or of a different site specified in `URL_BASE`.
 * `PYTHON_BUILD_SKIP_MIRROR`, if set, forces python-build to download packages from
@@ -307,14 +308,41 @@ As a workaround, with `PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM` set, the expected 
 changes to a regular mirror of https://www.python.org/ftp/python, or of a different site specified by `URL_BASE`.
 The name is a historical misnomer, coming from the idea that with it,
 file hash is not appended to the mirror download URL.
-This feature is considered for deprecation in favor of a [better solution](https://github.com/pyenv/pyenv/issues/3348).
+This feature is considered for deprecation in favor of the URL prefix pairs described below.
+
+#### Mirrors with the original directory structure
+
+If your mirror replicates the directory structure of the original site,
+set `PYTHON_BUILD_MIRROR_URL` to one or more `<prefix>|<replacement>` pairs separated by whitespace.
+A download URL that starts with `<prefix>` is fetched from the URL with that prefix replaced with `<replacement>`. E.g.:
+
+```sh
+export PYTHON_BUILD_MIRROR_URL='https://www.python.org/ftp/python/|https://mirror.example.com/python/'
+```
+
+makes python-build fetch `https://www.python.org/ftp/python/3.13.1/Python-3.13.1.tar.xz`
+from `https://mirror.example.com/python/3.13.1/Python-3.13.1.tar.xz`.
+
+* The pairs are checked in the order given and the first one with a matching prefix wins.
+* An entry without a `|` is a mirror with the structure described in [Mirror structure](#mirror-structure),
+  so you can combine both kinds of mirrors in one list.
+  It applies to packages that have a checksum, at its position in the list,
+  so only the first such entry is ever used.
+* URLs that no entry applies to are fetched from their original location.
+  The default mirror is not used when `PYTHON_BUILD_MIRROR_URL` is set,
+  and `PYTHON_BUILD_MIRROR_NO_FALLBACK` doesn't block these downloads since no mirror was tried for them.
+* Checksums are still verified for files downloaded from a mirror, and packages without a checksum
+  can be mirrored this way, too.
+* `PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM` has no effect when there are pairs in `PYTHON_BUILD_MIRROR_URL`.
+
+`|` and whitespace are not allowed in URLs as is (they must be percent-encoded), so they can't be confused with a part of one.
 
 #### Mirroring logic details
 
 Python-build will skip the download mirror and use official URLs
 if the `PYTHON_BUILD_SKIP_MIRROR` environment variable is set,
 or if no supported SHA-256 implementation is available
-(`shasum`, `openssl` or `sha256sum`; `PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM` bypasses this check).
+(`shasum`, `openssl` or `sha256sum`; `PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM` and `<prefix>|<replacement>` pairs bypass this check).
 
 Python-build will not fall back to official URLs after trying a mirror if the
 `PYTHON_BUILD_MIRROR_NO_FALLBACK` environment variable is set together with
