@@ -3039,8 +3039,15 @@ usage() {
 }
 
 list_definitions() {
+  local listed_default=
   { for DEFINITION_DIR in "${PYTHON_BUILD_DEFINITIONS[@]}"; do
-      [ -d "$DEFINITION_DIR" ] && ls "$DEFINITION_DIR" | grep -xv patches
+      [ -d "$DEFINITION_DIR" ] || continue
+      # pyenv-install also finds the default directory through the plugin path.
+      if [[ "$DEFINITION_DIR" -ef "$PYTHON_BUILD_DEFAULT_DEFINITION_DIR" ]]; then
+        [ -z "$listed_default" ] || continue
+        listed_default=1
+      fi
+      ls "$DEFINITION_DIR" | grep -xv patches
     done
   } | sort_versions | uniq
 }
@@ -3060,7 +3067,8 @@ unset IPV6
 
 PYTHON_BUILD_INSTALL_PREFIX="$(abs_dirname "$0")/.."
 
-IFS=: PYTHON_BUILD_DEFINITIONS=($PYTHON_BUILD_DEFINITIONS ${PYTHON_BUILD_ROOT:-$PYTHON_BUILD_INSTALL_PREFIX}/share/python-build)
+PYTHON_BUILD_DEFAULT_DEFINITION_DIR="${PYTHON_BUILD_ROOT:-$PYTHON_BUILD_INSTALL_PREFIX}/share/python-build"
+IFS=: PYTHON_BUILD_DEFINITIONS=($PYTHON_BUILD_DEFINITIONS "$PYTHON_BUILD_DEFAULT_DEFINITION_DIR")
 IFS="$OLDIFS"
 
 parse_options "$@"
