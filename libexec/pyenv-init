@@ -489,17 +489,17 @@ function print_path() {
   if [ -n "$no_push_path" ]; then
     case "$shell" in
       fish )
-          echo 'if not contains -- "'"${PYENV_ROOT}/shims"'" $PATH'
+          printf 'if not contains -- "%s" $PATH\n' "$(escape_for_double_quoted_fish "${PYENV_ROOT}/shims")"
           print_path_prepend_shims
           echo 'end'
           ;;
       pwsh )
-          echo 'if ( $Env:PATH -notmatch "'"${PYENV_ROOT}/shims"'" ) {'
+          printf "if ( \$Env:PATH -notmatch [regex]::Escape('%s') ) {\n" "$(escape_for_single_quoted_pwsh "${PYENV_ROOT}/shims")"
           print_path_prepend_shims
           echo '}'
           ;;
       * )
-          echo 'if [[ ":$PATH:" != *'\':"${PYENV_ROOT}"/shims:\''* ]]; then'
+          printf 'if [[ ":$PATH:" != *":%s:"* ]]; then\n' "$(escape_for_double_quoted_posix "${PYENV_ROOT}/shims")"
           print_path_prepend_shims
           echo 'fi'
           ;;
@@ -507,12 +507,12 @@ function print_path() {
   else
     case "$shell" in
       fish )
-        echo 'while set pyenv_index (contains -i -- "'"${PYENV_ROOT}/shims"'" $PATH)'
+        printf 'while set pyenv_index (contains -i -- "%s" $PATH)\n' "$(escape_for_double_quoted_fish "${PYENV_ROOT}/shims")"
         echo 'set -eg PATH[$pyenv_index]; end; set -e pyenv_index'
         print_path_prepend_shims
         ;;
       pwsh )
-        echo '$Env:PATH="$(($Env:PATH -split '"':'"' | where { -not ($_ -match '"'${PYENV_ROOT}/shims'"') }) -join '"':'"')"'
+        printf "\$Env:PATH=\"\$((\$Env:PATH -split ':' | where { -not (\$_ -match [regex]::Escape('%s')) }) -join ':')\"\n" "$(escape_for_single_quoted_pwsh "${PYENV_ROOT}/shims")"
         print_path_prepend_shims
         ;;
       zsh )
@@ -529,9 +529,9 @@ function print_path() {
         # --norc negates this behavior of such a customized Bash.
         echo 'PATH="$(bash --norc -ec '\''IFS=:; paths=($PATH); '
         echo 'for i in ${!paths[@]}; do '
-        echo 'if [[ ${paths[i]} == "'\'\'"${PYENV_ROOT}/shims"\'\''" ]]; then unset '\'\\\'\''paths[i]'\'\\\'\''; '
+        echo 'if [[ ${paths[i]} == "$1" ]]; then unset '\'\\\'\''paths[i]'\'\\\'\''; '
         echo 'fi; done; '
-        echo 'echo "${paths[*]}"'\'')"'
+        printf 'echo "${paths[*]}"'\'' bash "%s")"\n' "$(escape_for_double_quoted_posix "${PYENV_ROOT}/shims")"
         print_path_prepend_shims
         ;;
     esac
@@ -541,13 +541,13 @@ function print_path() {
 function print_path_prepend_shims() {
     case "$shell" in
       fish )
-          echo 'set -gx PATH '\'"${PYENV_ROOT}/shims"\'' $PATH'
+          printf 'set -gx PATH "%s" $PATH\n' "$(escape_for_double_quoted_fish "${PYENV_ROOT}/shims")"
           ;;
       pwsh )
-          echo '$Env:PATH="'"${PYENV_ROOT}"'/shims:$Env:PATH"'
+          printf "\$Env:PATH='%s:' + \$Env:PATH\n" "$(escape_for_single_quoted_pwsh "${PYENV_ROOT}/shims")"
           ;;
       * )
-          echo 'export PATH="'"${PYENV_ROOT}"'/shims:${PATH}"'
+          printf 'export PATH="%s:${PATH}"\n' "$(escape_for_double_quoted_posix "${PYENV_ROOT}/shims")"
           ;;
     esac
 }
