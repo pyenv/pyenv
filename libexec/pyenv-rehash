@@ -8,7 +8,7 @@ SHIM_PATH="${PYENV_ROOT}/shims"
 PROTOTYPE_SHIM_PATH="${SHIM_PATH}/.pyenv-shim"
 
 # Create the shims directory if it doesn't already exist.
-mkdir -p "$SHIM_PATH"
+[[ -d "$SHIM_PATH" ]] || mkdir -p "$SHIM_PATH"
 
 last_acquire_error=
 tested_for_other_write_errors=
@@ -18,7 +18,10 @@ acquire_lock() {
   # An old lock file is presumed stale. We assume no healthy rehash takes this long.
   # The time is picked very small so that a killed rehash holds up new shell sessions
   # for as little as possible
-  find "$PROTOTYPE_SHIM_PATH" -mmin +2 -exec rm -f {} \; 2>/dev/null || true
+  # Skip find on an uncontended rehash. Only noclobber below acquires the lock.
+  if [[ -e "$PROTOTYPE_SHIM_PATH" || -L "$PROTOTYPE_SHIM_PATH" ]]; then
+    find "$PROTOTYPE_SHIM_PATH" -mmin +2 -exec rm -f {} \; 2>/dev/null || true
+  fi
   set -o noclobber
   last_acquire_error="$( { ( echo -n > "$PROTOTYPE_SHIM_PATH"; ) 2>&1 1>&3 3>&1-; } 3>&1)" \
     && trap release_lock EXIT \

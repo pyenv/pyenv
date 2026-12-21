@@ -11,6 +11,20 @@ load test_helper
   assert [ -d "${PYENV_ROOT}/versions" ]
 }
 
+@test "init still creates versions when shims already exists" {
+  mkdir -p "${PYENV_ROOT}/shims"
+  run pyenv-init - bash
+  assert_success
+  assert [ -d "${PYENV_ROOT}/versions" ]
+}
+
+@test "init skips mkdir when both directories exist" {
+  mkdir -p "${PYENV_ROOT}/"{shims,versions}
+  create_stub mkdir "exit 1"
+  run pyenv-init - bash
+  assert_success
+}
+
 @test "auto rehash" {
   run pyenv-init -
   assert_success
