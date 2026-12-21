@@ -83,6 +83,14 @@ SH
   assert_success "${HOME}/bin/kill-all-humans"
 }
 
+@test "expands consecutive bare tildes in PATH for system version" {
+  create_path_executable "kill-all-humans"
+  create_executable "${PYENV_ROOT}/shims" "kill-all-humans"
+
+  HOME="${PYENV_ROOT}/shims" PATH="~:~:$PATH" PYENV_VERSION=system run pyenv-which kill-all-humans
+  assert_success "${PYENV_TEST_DIR}/bin/kill-all-humans"
+}
+
 @test "doesn't include current directory in PATH search" {
   bats_require_minimum_version 1.5.0
   create_executable "$PYENV_TEST_DIR" kill-all-humans

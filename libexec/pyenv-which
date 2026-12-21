@@ -52,6 +52,8 @@ remove_from_path() {
   # `~' only stands for the home directory at the start of an entry.
   # Elsewhere, it's a part of a name
   result="${result//:\~\//:${HOME:-}/}"
+  # twice: a match takes the colon that a bare `~' right after it needs
+  result="${result//:\~:/:${HOME:-}:}"
   result="${result//:\~:/:${HOME:-}:}"
   for path_to_remove in "${paths_to_remove[@]}"; do
     while true; do
