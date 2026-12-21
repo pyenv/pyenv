@@ -278,7 +278,8 @@ how it was set.
 
     Usage: pyenv version [--bare]
 
-    --bare    show just the version name. An alias to `pyenv version-name'
+    --bare    Show only the version names, one per line.
+              `pyenv version-name' separates multiple names with colons.
 
 
     $ pyenv version

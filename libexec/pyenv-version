@@ -2,7 +2,8 @@
 # Summary: Show the current Python version(s) and its origin
 # Usage: pyenv version [--bare]
 #
-#     --bare    show just the version name. An alias to `pyenv version-name'
+#     --bare    Show only the version names, one per line.
+#               `pyenv version-name' separates multiple names with colons.
 
 set -euo pipefail
 [ -n "${PYENV_DEBUG:-}" ] && set -x
