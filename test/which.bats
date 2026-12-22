@@ -42,24 +42,27 @@ SH
   assert_success "${PYENV_TEST_DIR}/bin/kill-all-humans"
 }
 
-@test "--nosystem skips a selected system version and continues with managed versions" {
+@test "--nosystem skips the implicit system fallback" {
+  bats_require_minimum_version 1.5.0
+  create_path_executable "demo"
+  create_alt_executable_in_version "3.4.2" "other"
+
+  PYENV_VERSION=3.4 run pyenv-which demo
+  assert_success "${PYENV_TEST_DIR}/bin/demo"
+
+  PYENV_VERSION=3.4 run -127 pyenv-which demo --nosystem
+  assert_failure "pyenv: demo: command not found"
+}
+
+@test "--nosystem keeps system in the selected search order" {
   create_path_executable "demo"
   create_alt_executable_in_version "3.4.2" "demo"
 
-  PYENV_VERSION=system:3.4 run pyenv-which demo
+  PYENV_VERSION=system:3.4 run pyenv-which demo --nosystem
   assert_success "${PYENV_TEST_DIR}/bin/demo"
 
-  PYENV_VERSION=system:3.4 run pyenv-which demo --nosystem
+  PYENV_VERSION=3.4:system run pyenv-which demo --nosystem
   assert_success "${PYENV_ROOT}/versions/3.4.2/bin/demo"
-}
-
-@test "--nosystem excludes the default system version" {
-  bats_require_minimum_version 1.5.0
-  create_path_executable "demo"
-  cd "$PYENV_TEST_DIR"
-
-  run -127 pyenv-which demo --nosystem
-  assert_failure "pyenv: demo: command not found"
 }
 
 @test "--nosystem reports only the missing version" {

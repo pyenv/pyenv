@@ -6,8 +6,8 @@
 #
 # Displays the full path to the executable that pyenv will invoke when
 # you run the given command.
-# Use --nosystem argument in case when you don't need to search command in the
-# system environment.
+# Use --nosystem to skip the fallback to the system PATH. If system is
+# one of the selected versions, it is still searched in order.
 # Internal switch --skip-advice used to skip printing an error message on a
 # failed search.
 # Internal envvar _PYENV_CACHED_VERSION_NAME is used if PYENV_VERSION is not set
@@ -22,7 +22,7 @@ if [ "${1:-}" = "--complete" ]; then
   exec pyenv-shims --short
 fi
 
-SKIP_SYSTEM=
+system="system"
 SKIP_ADVICE=
 PYENV_COMMAND="${1:-}"
 
@@ -34,7 +34,7 @@ do
       shift
       ;;
     --nosystem)
-      SKIP_SYSTEM=1
+      system=
       shift
       ;;
     *)
@@ -76,13 +76,11 @@ unset _PYENV_CACHED_VERSION_NAME
 
 nonexistent_versions=()
 PYENV_COMMAND_PATH=
-version_path=
 
-for version in ${versions[@]+"${versions[@]}"} system; do
+# An empty argument would make pyenv-prefix resolve the selected versions again.
+for version in ${versions[@]+"${versions[@]}"} ${system:+"$system"}; do
+  version_path=
   if [ "$version" = "system" ]; then
-    # This applies both to selected versions and to the implicit fallback.
-    [ -z "$SKIP_SYSTEM" ] || continue
-    version_path=
     PROGRAM="$(echo "$PYENV_COMMAND" | tr a-z- A-Z_ | sed 's/[^A-Z0-9_]/_/g')"
     NR_CUSTOM_SHIM_PATHS="_PYENV_SHIM_PATHS_$PROGRAM"
     custom_shims=
@@ -115,7 +113,7 @@ IFS="$OLDIFS"
 # If the search failed, it may not make much sense (it's the last version tried)
 # but hook may expect it anyway.
 # XXX: pass '' if the search failed?
-if [[ -n ${scripts[0]:-} && -n $version_path ]]; then
+if [[ -n ${scripts[0]:-} && -n ${version_path:-} ]]; then
   version="$(basename "$version_path")"
 fi
 unset version_path
