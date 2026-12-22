@@ -13,15 +13,13 @@ osx64_hash=8eedd0960d8e108bd936fad23874c5d12edcfa6cd675509e5ee907a716dcc3c9
 function pypy_pkg_data {
     # pypy architecture tag
     local ARCH="${1}"
+    local basever="pypy${PYVER}-v${VERSION}"
 
     # defaults
     local cmd='install_package'
     local pkg="${ARCH}" # assume matches
     local ext='tar.gz'  # v8.0.0+ now uses gz instead of bz2
     local hash='' # undefined
-
-    local basever="pypy${PYVER}-v${VERSION}"
-    local baseurl="https://downloads.python.org/pypy/${basever}"
 
     # select the hash, fix pkg if not match ARCH
     case "${ARCH}" in
@@ -45,13 +43,15 @@ function pypy_pkg_data {
         hash="${osx64_hash}"
         pkg='macos_x86_64'
       else
-        pypy_binary_unavailable "${ARCH}, OS X < 10.15" "${baseurl}-src.${ext}"
+        pypy_binary_unavailable "${ARCH}, OS X < 10.15" "${BASH_SOURCE[0]##*/}-src"
       fi
       ;;
     * )
-      pypy_binary_unavailable "${ARCH}" "${baseurl}-src.${ext}"
+      pypy_binary_unavailable "${ARCH}" "${BASH_SOURCE[0]##*/}-src"
       ;;
     esac
+
+    local baseurl="https://downloads.python.org/pypy/${basever}"
 
     # result - command, package dir, url+hash
     echo "${cmd}" "${basever}-${pkg}" "${baseurl}-${pkg}.${ext}#${hash}"
