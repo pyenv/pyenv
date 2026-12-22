@@ -81,6 +81,32 @@ class SigstoreTests(unittest.TestCase):
             add_cpython.adapt_script(VERSION, previous)
         self.assertFalse((self.out_dir / str(VERSION)).exists())
 
+    def test_failed_download_is_not_hashed(self):
+        previous = Version("3.14.10")
+        readline_url = "https://mirror.example.org/gnu/readline/readline-8.3.tar.gz"
+        (self.out_dir / str(previous)).write_text(
+            READLINE + "\n" + "".join(PACKAGES).replace(str(VERSION), str(previous)))
+        directory = self.stack.enter_context(patch.object(add_cpython, "VersionDirectory", create=True))
+        directory.available[VERSION].downloads = [
+            add_cpython._CPythonAvailableVersionDownloadInfo(ext, f"Python-{VERSION}", url)
+            for ext, url in zip(("tar.xz", "tgz"), TARBALLS)
+        ]
+        directory.readline = add_cpython.ReadlineVersionsDirectory()
+        directory.session = requests.Session()
+        self.stack.enter_context(patch.object(add_cpython.DownloadPage, "enum_download_entries",
+                                              return_value=[("readline-8.3.tar.gz", readline_url)]))
+
+        def not_found(request, **kwargs):
+            response = self.bundle(request, **kwargs)
+            if request.url == readline_url:
+                response.status_code = 404
+            return response
+
+        self.send.side_effect = not_found
+        with self.assertRaises(requests.HTTPError):
+            add_cpython.adapt_script(VERSION, previous)
+        self.assertFalse((self.out_dir / str(VERSION)).exists())
+
     def test_oversized_bundle(self):
         self.bundle_content = b"x" * (1024 * 1024 + 1)
         with self.assertRaisesRegex(ValueError, "exceeds"):
