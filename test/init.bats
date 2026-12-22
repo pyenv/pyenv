@@ -14,13 +14,13 @@ load test_helper
 @test "auto rehash" {
   run pyenv-init -
   assert_success
-  assert_line "command pyenv rehash"
+  assert_line "command pyenv rehash --if-needed"
 }
 
 @test "auto rehash for --path" {
   run pyenv-init --path
   assert_success
-  assert_line "command pyenv rehash"
+  assert_line "command pyenv rehash --if-needed"
 }
 
 @test "setup shell completions" {

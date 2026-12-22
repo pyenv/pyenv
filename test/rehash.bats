@@ -7,7 +7,8 @@ load test_helper
   run pyenv-rehash
   assert_success ""
   assert [ -d "${PYENV_ROOT}/shims" ]
-  rmdir "${PYENV_ROOT}/shims"
+  run ls "${PYENV_ROOT}/shims"
+  assert_success ""
 }
 
 @test "non-writable shims directory" {
@@ -345,6 +346,150 @@ SH
   IFS=$' \t\n' run pyenv-rehash
   assert_success
   assert_output "HELLO=:hello:ugly:world:again"
+}
+
+# Everything a rehash depends on gets an old timestamp
+# because Bash 3.2 only compares whole seconds.
+setup_finished_rehash() {
+  mkdir -p "${PYENV_ROOT}/shims"
+  create_alt_executable_in_version "3.4" "python"
+  create_alt_executable_in_version "3.4/envs/venv" "python"
+  create_hook rehash report.bash <<<'make_shims hooktool; echo rehashed'
+  mkdir -p "${PYENV_HOOK_PATH}/rehash/report.d"
+  echo foo > "${PYENV_HOOK_PATH}/rehash/report.d/default.list"
+  find "$PYENV_ROOT" "$PYENV_HOOK_PATH" -exec touch -t 200001010000.00 {} +
+  run pyenv-rehash
+  assert_success "rehashed"
+}
+
+@test "--if-needed does nothing if nothing has changed" {
+  setup_finished_rehash
+  run pyenv-rehash --if-needed
+  assert_success ""
+  run pyenv-rehash
+  assert_success "rehashed"
+}
+
+@test "--if-needed rehashes if there was no rehash before" {
+  create_alt_executable_in_version "3.4" "python"
+  run pyenv-rehash --if-needed
+  assert_success ""
+  assert [ -x "${PYENV_ROOT}/shims/python" ]
+}
+
+@test "--if-needed rehashes if an executable is added" {
+  for version in 3.4 3.4/envs/venv .hidden; do
+    create_alt_executable_in_version ".hidden" "python"
+    setup_finished_rehash
+    create_alt_executable_in_version "$version" "fab"
+    run pyenv-rehash --if-needed
+    assert_success "rehashed"
+    assert [ -x "${PYENV_ROOT}/shims/fab" ]
+    rm "${PYENV_ROOT}/versions/$version/bin/fab"
+  done
+}
+
+@test "--if-needed rehashes if a version, a virtualenv or its bin is removed" {
+  for path in versions/3.4{/envs/venv/bin,/envs/venv,/bin,} versions; do
+    setup_finished_rehash
+    rm -r "${PYENV_ROOT}/$path"
+    run pyenv-rehash --if-needed
+    assert_success "rehashed"
+  done
+  assert [ ! -e "${PYENV_ROOT}/shims/python" ]
+}
+
+@test "--if-needed rehashes if a shim is overwritten or removed" {
+  setup_finished_rehash
+  echo overwritten > "${PYENV_ROOT}/shims/python"
+  touch -t 203001010000.00 "${PYENV_ROOT}/shims/python"
+  run pyenv-rehash --if-needed
+  assert_success "rehashed"
+  run grep overwritten "${PYENV_ROOT}/shims/python"
+  assert_failure ""
+
+  setup_finished_rehash
+  rm "${PYENV_ROOT}/shims/python"
+  touch -t 203001010000.00 "${PYENV_ROOT}/shims"
+  run pyenv-rehash --if-needed
+  assert_success "rehashed"
+  assert [ -x "${PYENV_ROOT}/shims/python" ]
+}
+
+@test "--if-needed rehashes if hooks have changed" {
+  setup_finished_rehash
+  echo 'echo edited' > "${PYENV_HOOK_PATH}/rehash/report.bash"
+  run pyenv-rehash --if-needed
+  assert_success "edited"
+
+  setup_finished_rehash
+  echo bar > "${PYENV_HOOK_PATH}/rehash/report.d/default.list"
+  run pyenv-rehash --if-needed
+  assert_success "rehashed"
+
+  create_hook rehash another.bash
+  setup_finished_rehash
+  rm "${PYENV_HOOK_PATH}/rehash/another.bash"
+  run pyenv-rehash --if-needed
+  assert_success "rehashed"
+
+  setup_finished_rehash
+  rm -r "${PYENV_HOOK_PATH}/rehash"
+  run pyenv-rehash --if-needed
+  assert_success ""
+  assert [ ! -e "${PYENV_ROOT}/shims/hooktool" ]
+
+  setup_finished_rehash
+  export PYENV_HOOK_PATH="${PYENV_HOOK_PATH}:/nonexistent"
+  run pyenv-rehash --if-needed
+  assert_success "rehashed"
+}
+
+@test "--if-needed works with an empty hook path" {
+  setup_finished_rehash
+  export PYENV_HOOK_PATH=
+  pyenv-rehash
+  run pyenv-rehash --if-needed
+  assert_success ""
+}
+
+@test "--if-needed rehashes if pyenv is updated or its path has changed" {
+  setup_finished_rehash
+  cp -R "${_PYENV_INSTALL_PREFIX}/libexec" "${PYENV_TEST_DIR}/libexec"
+  find "${PYENV_TEST_DIR}/libexec" -exec touch -t 200001010000.00 {} +
+  export PATH="${PYENV_TEST_DIR}/libexec:$PATH"
+  run pyenv-rehash --if-needed
+  assert_success "rehashed"
+  run grep -F "${PYENV_TEST_DIR}/libexec/pyenv" "${PYENV_ROOT}/shims/python"
+  assert_success
+
+  touch -t 203001010000.00 "${PYENV_TEST_DIR}/libexec/pyenv-versions"
+  run pyenv-rehash --if-needed
+  assert_success "rehashed"
+}
+
+@test "replaces unusable files of the last rehash" {
+  setup_finished_rehash
+  chmod 000 "${PYENV_ROOT}/shims"/.pyenv-last-*
+  skip_if_nonposix_security -r "${PYENV_ROOT}/shims/.pyenv-last-shim"
+  run pyenv-rehash --if-needed
+  assert_success "rehashed"
+}
+
+@test "works if a hook enables noclobber" {
+  create_hook rehash noclobber.bash <<<'set -o noclobber'
+  pyenv-rehash
+  run pyenv-rehash
+  assert_success ""
+}
+
+@test "doesn't remove a lock that another process acquires before exit" {
+  create_hook rehash lock.bash <<'SH'
+mv() { command mv "$@"; touch "$PROTOTYPE_SHIM_PATH"; }
+SH
+  run pyenv-rehash
+  assert_success ""
+  assert [ -e "${PYENV_ROOT}/shims/.pyenv-shim" ]
 }
 
 @test "sh-rehash in bash" {

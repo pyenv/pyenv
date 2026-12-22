@@ -270,6 +270,10 @@ version of Python, or install a package that provides binaries.
 
     $ pyenv rehash
 
+    Usage: pyenv rehash [--if-needed]
+
+    --if-needed   Do nothing if no changes are detected since the last rehash
+
 
 ## `pyenv version`
 

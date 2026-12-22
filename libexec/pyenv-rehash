@@ -1,11 +1,77 @@
 #!/usr/bin/env bash
 # Summary: Rehash pyenv shims (run this after installing executables)
+#
+# Usage: pyenv rehash [--if-needed]
+#
+#   --if-needed   Do nothing if no changes are detected since the last rehash
 
 set -euo pipefail
 [ -n "${PYENV_DEBUG:-}" ] && set -x
 
 SHIM_PATH="${PYENV_ROOT}/shims"
 PROTOTYPE_SHIM_PATH="${SHIM_PATH}/.pyenv-shim"
+# The prototype shim of the last successful rehash. Its mtime is when that rehash started.
+LAST_SHIM_PATH="${SHIM_PATH}/.pyenv-last-shim"
+# The hook path of the last successful rehash. Its mtime is when that rehash finished.
+LAST_HOOK_PATH="${SHIM_PATH}/.pyenv-last-hook-path"
+
+# The prototype shim file is a script that re-execs itself, passing
+# its filename and any arguments to `pyenv exec`. This file is copied
+# for every executable. It also serves as a lock.
+IFS= read -r -d '' PROTOTYPE_SHIM_CONTENTS <<SH || true
+#!/usr/bin/env bash
+set -e
+[ -n "\$PYENV_DEBUG" ] && set -x
+
+program="\${0##*/}"
+
+export PYENV_ROOT="$PYENV_ROOT"
+SHIM_PATH=\${0%/*}
+if [[ \$SHIM_PATH != "$PYENV_ROOT/shims" ]]; then
+  export _PYENV_SHIM_PATH="\$SHIM_PATH"
+fi
+exec "$(command -v pyenv)" exec "\$program" "\$@"
+SH
+
+# Any failure here has to lead to a rehash, not to skipping it.
+shims_up_to_date() {
+  local contents path hook_path
+  local -a hook_paths
+  [[ -r $LAST_SHIM_PATH && -r $LAST_HOOK_PATH ]] || return 1
+
+  # Shims contain the path to pyenv, which changes e.g. when Homebrew upgrades it
+  IFS= read -r -d '' contents < "$LAST_SHIM_PATH" || true
+  [[ $contents == "$PROTOTYPE_SHIM_CONTENTS" ]] || return 1
+  IFS= read -r -d '' contents < "$LAST_HOOK_PATH" || true
+  [[ $contents == "${PYENV_HOOK_PATH:-}" ]] || return 1
+
+  # Equal mtimes count as a change because Bash 3.2 only compares whole seconds.
+  # `-nt' is also true if the second path doesn't exist, e.g. for an unmatched glob.
+  # A removed directory is noticed by the mtime of its parent.
+  for path in "${BASH_SOURCE%/*}"/* \
+      "${PYENV_ROOT}"{,/versions{,/*,/*/bin,/*/envs,/*/envs/*,/*/envs/*/bin}}; do
+    [[ $LAST_SHIM_PATH -nt $path ]] || return 1
+  done
+  IFS=: read -r -a hook_paths <<< "${PYENV_HOOK_PATH:-}"
+  # Bash < 4.4 treats an empty array as unset with -u
+  for hook_path in "${hook_paths[@]+"${hook_paths[@]}"}"; do
+    for path in "$hook_path"{,/rehash{,/*,/*/*}}; do
+      [[ $LAST_SHIM_PATH -nt $path ]] || return 1
+    done
+  done
+
+  # Something else may have added, removed or overwritten shims
+  for path in "$SHIM_PATH" "$SHIM_PATH"/*; do
+    [[ ! $path -nt $LAST_HOOK_PATH ]] || return 1
+  done
+}
+
+if [[ ${1:-} == "--if-needed" ]]; then
+  # Names of versions and shims can start with a dot
+  shopt -s dotglob
+  shims_up_to_date && exit
+  shopt -u dotglob
+fi
 
 # Create the shims directory if it doesn't already exist.
 mkdir -p "$SHIM_PATH"
@@ -80,27 +146,10 @@ if [ -z "${acquired}" ]; then
 fi
 tested_for_other_write_errors=
 
-# The prototype shim file is a script that re-execs itself, passing
-# its filename and any arguments to `pyenv exec`. This file is copied
-# for every executable and then removed. It also serves as a lock.
 create_prototype_shim() {
-  cat > "$PROTOTYPE_SHIM_PATH" <<SH
-#!/usr/bin/env bash
-set -e
-[ -n "\$PYENV_DEBUG" ] && set -x
-
-program="\${0##*/}"
-
-export PYENV_ROOT="$PYENV_ROOT"
-SHIM_PATH=\${0%/*}
-if [[ \$SHIM_PATH != "$PYENV_ROOT/shims" ]]; then
-  export _PYENV_SHIM_PATH="\$SHIM_PATH"
-fi
-exec "$(command -v pyenv)" exec "\$program" "\$@"
-SH
+  printf '%s' "$PROTOTYPE_SHIM_CONTENTS" > "$PROTOTYPE_SHIM_PATH"
   chmod +x "$PROTOTYPE_SHIM_PATH"
   local LC_ALL=C
-  IFS= read -r -d '' PROTOTYPE_SHIM_CONTENTS < "$PROTOTYPE_SHIM_PATH" || true
   PROTOTYPE_SHIM_READ_SIZE=$((${#PROTOTYPE_SHIM_CONTENTS} + 1))
 }
 
@@ -230,3 +279,11 @@ set -u
 
 install_registered_shims
 remove_stale_shims
+
+# Release the lock, keeping the prototype shim for `--if-needed'
+mv -f "$PROTOTYPE_SHIM_PATH" "$LAST_SHIM_PATH"
+# Another process may hold the lock from now on, so don't remove it on exit
+trap - EXIT
+# The file may belong to another user, or a hook may have enabled `noclobber'
+rm -f "$LAST_HOOK_PATH"
+printf '%s' "${PYENV_HOOK_PATH:-}" > "$LAST_HOOK_PATH"

@@ -584,10 +584,10 @@ function print_rehash() {
   if [ -z "$no_rehash" ]; then
     case "$shell" in
     pwsh )
-      echo '& pyenv rehash'
+      echo '& pyenv rehash --if-needed'
       ;;
     * )
-      echo 'command pyenv rehash'
+      echo 'command pyenv rehash --if-needed'
       ;;
     esac
   fi
