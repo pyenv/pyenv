@@ -235,6 +235,19 @@ pyenv: py.test: command not found
 OUT
 }
 
+@test "finds a system command with custom shim paths without tr or sed on Bash 4+" {
+  create_path_executable "PiP-3.12"
+  create_executable "$BATS_TEST_TMPDIR/alt" "PiP-3.12"
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    create_stub tr "exit 1"
+    create_stub sed "exit 1"
+  fi
+
+  PATH="$BATS_TEST_TMPDIR/alt:$PATH" _PYENV_SHIM_PATHS_PIP_3_12="$BATS_TEST_TMPDIR/alt" \
+    PYENV_VERSION=system run pyenv-which PiP-3.12
+  assert_success "$PYENV_TEST_DIR/bin/PiP-3.12"
+}
+
 @test "excludes paths in _PYENV_SHIM_PATHS_{PROGRAM} from search only for PROGRAM" {
   progname='123;wacky-prog.name ^%$#'
   envvarname="_PYENV_SHIM_PATHS_123_WACKY_PROG_NAME_____"
