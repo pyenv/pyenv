@@ -80,7 +80,7 @@ if [ ! -d "$PYENV_DIR" ]; then
   abort "cannot change working directory to \`$PYENV_DIR'"
 fi
 
-PYENV_DIR=$(cd "$PYENV_DIR" && echo "$PWD")
+PYENV_DIR=$(CDPATH= cd -- "$PYENV_DIR" && echo "$PWD")
 export PYENV_DIR
 
 
