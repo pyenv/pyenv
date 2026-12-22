@@ -324,6 +324,10 @@ makes python-build fetch `https://www.python.org/ftp/python/3.13.1/Python-3.13.1
 from `https://mirror.example.com/python/3.13.1/Python-3.13.1.tar.xz`.
 
 * The pairs are checked in the order given and the first one with a matching prefix wins.
+* `<prefix>` is replaced as is: if it ends with a `/`, `<replacement>` must end with one, too.
+  Don't put spaces around the `|`, either: they split the pair into separate entries.
+  With either mistake, the file isn't fetched from your mirror, and by default python-build downloads it
+  from the original URL without a warning.
 * An entry without a `|` is a mirror with the structure described in [Mirror structure](#mirror-structure),
   so you can combine both kinds of mirrors in one list.
   It applies to packages that have a checksum, at its position in the list,
