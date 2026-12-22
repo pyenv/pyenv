@@ -38,6 +38,18 @@ load test_helper
   assert_output "$dir"
 }
 
+@test "relative PYENV_DIR ignores CDPATH without clearing it for subcommands" {
+  cd "$BATS_TEST_TMPDIR"
+  mkdir -p project other/project
+  touch project/.python-version other/project/.python-version
+
+  CDPATH="$PWD/other" PYENV_DIR=project run pyenv version-file
+  assert_success "$PWD/project/.python-version"
+
+  CDPATH="$PWD/other" PYENV_DIR=project run pyenv echo CDPATH
+  assert_success "$PWD/other"
+}
+
 @test "invalid PYENV_DIR" {
   dir="${BATS_TEST_TMPDIR}/does-not-exist"
   assert [ ! -d "$dir" ]
