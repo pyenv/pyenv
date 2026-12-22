@@ -1,0 +1,56 @@
+diff --git a/Modules/_ssl.c b/Modules/_ssl.c
+--- a/Modules/_ssl.c
++++ b/Modules/_ssl.c
+@@ -1339,14 +1339,24 @@
+                 }
+                 PyTuple_SET_ITEM(t, 0, v);
+ 
++#if defined(OPENSSL_VERSION_MAJOR) && OPENSSL_VERSION_MAJOR >= 4
++                if (ASN1_STRING_length(name->d.ip) == 4) {
++                    const unsigned char *p = ASN1_STRING_get0_data(name->d.ip);
++#else
+                 if (name->d.ip->length == 4) {
+                     unsigned char *p = name->d.ip->data;
++#endif
+                     v = PyUnicode_FromFormat(
+                         "%d.%d.%d.%d",
+                         p[0], p[1], p[2], p[3]
+                     );
++#if defined(OPENSSL_VERSION_MAJOR) && OPENSSL_VERSION_MAJOR >= 4
++                } else if (ASN1_STRING_length(name->d.ip) == 16) {
++                    const unsigned char *p = ASN1_STRING_get0_data(name->d.ip);
++#else
+                 } else if (name->d.ip->length == 16) {
+                     unsigned char *p = name->d.ip->data;
++#endif
+                     v = PyUnicode_FromFormat(
+                         "%X:%X:%X:%X:%X:%X:%X:%X",
+                         p[0] << 8 | p[1],
+@@ -1477,8 +1487,13 @@
+             continue;
+         }
+         uri = ad->location->d.uniformResourceIdentifier;
++#if defined(OPENSSL_VERSION_MAJOR) && OPENSSL_VERSION_MAJOR >= 4
++        ostr = PyUnicode_FromStringAndSize(
++            (const char *)ASN1_STRING_get0_data(uri), ASN1_STRING_length(uri));
++#else
+         ostr = PyUnicode_FromStringAndSize((char *)uri->data,
+                                            uri->length);
++#endif
+         if (ostr == NULL) {
+             goto fail;
+         }
+@@ -1544,8 +1559,13 @@
+                 continue;
+             }
+             uri = gn->d.uniformResourceIdentifier;
++#if defined(OPENSSL_VERSION_MAJOR) && OPENSSL_VERSION_MAJOR >= 4
++            ouri = PyUnicode_FromStringAndSize(
++                (const char *)ASN1_STRING_get0_data(uri), ASN1_STRING_length(uri));
++#else
+             ouri = PyUnicode_FromStringAndSize((char *)uri->data,
+                                                uri->length);
++#endif
+             if (ouri == NULL)
+                 goto done;
+ 
