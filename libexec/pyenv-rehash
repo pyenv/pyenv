@@ -195,9 +195,16 @@ else # Same for bash < 4.
     }
 
     remove_stale_shims() {
-      local shim IFS=/
+      local shim IFS=/ LC_ALL=C
       local names="/${registered_shims[*]-}/"
-      for shim in "$SHIM_PATH"/*; do
+      # pyenv-versions --executables sorts by byte, as does this glob.
+      # If the lists match, avoid searching the entire list for each shim.
+      # Hooks can change the order, so fall back to checking individual names.
+      local -a files=("$SHIM_PATH"/*)
+      if (( ${#files[@]} == 0 )) || [[ "/${files[*]##*/}/" == "$names" ]]; then
+        return
+      fi
+      for shim in "${files[@]}"; do
         if [[ "$names" != *"/${shim##*/}/"* ]]; then
           rm -f "$shim"
         fi

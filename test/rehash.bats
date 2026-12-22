@@ -335,6 +335,19 @@ OUT
   assert [ ! -e "$PYENV_ROOT/shims/helper" ]
 }
 
+@test "removes a stale shim even when the visible and registered counts match" {
+  create_alt_executable_in_version "3.4" ".hidden"
+  create_alt_executable_in_version "3.4" "tool-a"
+  mkdir -p "$PYENV_ROOT/shims"
+  touch "$PYENV_ROOT/shims/tool-*"
+
+  run pyenv-rehash
+  assert_success ""
+  assert [ -x "$PYENV_ROOT/shims/.hidden" ]
+  assert [ -x "$PYENV_ROOT/shims/tool-a" ]
+  assert [ ! -e "$PYENV_ROOT/shims/tool-*" ]
+}
+
 @test "carries original IFS within hooks" {
   create_hook rehash hello.bash <<SH
 hellos=(\$(printf "hello\\tugly world\\nagain"))
