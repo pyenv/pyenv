@@ -1,0 +1,14 @@
+require_java
+unrequire_python27
+install_jar "jython-2.7.5" "https://github.com/jython/jython/releases/download/v2.7.5/jython-installer-2.7.5.jar#71e83782279f61ab03d0b498921093b8e1ae7e2e450206dba614c7cd34c2d340" jython
+
+case "$(pypy_architecture 2>/dev/null || true)" in
+"osx64"|"osarm64"|"win32" )
+  # Jython does not seem to work properly on OSX/windows unless JAVA_HOME is set
+  if [ -z "${JAVA_HOME:-}" ]; then
+    colorize 1 "WARNING: "
+    echo "Please ensure that your JAVA_HOME environment variable is set correctly!"
+    echo "See http://bugs.jython.org/issue2346 for details."
+  fi
+  ;;
+esac

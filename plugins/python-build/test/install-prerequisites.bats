@@ -4,11 +4,24 @@ load test_helper
 
 _setup() {
   prerequisites="make build-essential libssl-dev zlib1g-dev libbz2-dev \
-  libreadline-dev libsqlite3-dev curl git llvm libncurses5-dev \
-  libncursesw5-dev xz-utils tk-dev libxml2-dev libxmlsec1-dev libffi-dev \
-  liblzma-dev libzstd-dev"
+libreadline-dev libsqlite3-dev curl git \
+libncursesw5-dev xz-utils tk-dev libxml2-dev libxmlsec1-dev libffi-dev \
+liblzma-dev libzstd-dev"
 
-  optional="libgdbm-dev"
+  optional="libgdbm-dev libmpdec-dev"
+  optional_ubuntu24="libgdbm-dev"
+}
+
+stub_detect_platform() {
+  create_stub "python-build" <<!
+[[ \$1 != "--lib" ]] && exit 1
+echo 'detect_platform() {
+  os="Linux"
+  distro="${1:-ubuntu 26.04}"
+  arch="hal9000"
+}
+'
+!
 }
 
 @test "completions" {
@@ -40,7 +53,7 @@ _setup() {
   unstub pyenv-help
 }
 
-@test "installs build prerequisites with apt-get as root" {
+@test "installs with apt-get as root" {
   stub id '-u : echo 0'
   stub apt-get \
     'update -q : true' \
@@ -53,20 +66,7 @@ _setup() {
   unstub id
 }
 
-@test "installs optional prerequisites with --all" {
-  stub id '-u : echo 0'
-  stub apt-get \
-    'update -q : true' \
-    "install -yq ${prerequisites} ${optional} : true"
-
-  run pyenv-install-prerequisites --all
-
-  assert_success
-  unstub apt-get
-  unstub id
-}
-
-@test "uses sudo when not running as root" {
+@test "installs with sudo as non-root" {
   stub id '-u : echo 1000'
   stub apt-get
   stub sudo \
@@ -81,6 +81,33 @@ _setup() {
   unstub id
 }
 
+@test "installs optional prerequisites with --all" {
+  stub_detect_platform
+  stub id '-u : echo 0'
+  stub apt-get \
+    'update -q : true' \
+    "install -yq ${prerequisites} ${optional} : true"
+
+  run pyenv-install-prerequisites --all
+
+  assert_success
+  unstub apt-get
+  unstub id
+}
+
+@test "excludes mpdecimal in Ubuntu 24.04 with --all" {
+  stub_detect_platform "ubuntu 24.04"
+  stub id '-u : echo 0'
+  stub apt-get \
+    'update -q : true' \
+    "install -yq ${prerequisites} ${optional_ubuntu24} : true"
+
+  run pyenv-install-prerequisites --all
+
+  assert_success
+  unstub apt-get
+  unstub id
+}
 @test "fails when apt-get is unavailable" {
   PATH="$(path_without apt-get)" run pyenv-install-prerequisites
 

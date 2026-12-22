@@ -32,7 +32,7 @@ jobs:
         run: ./bin/pyenv install-prerequisites
       - name: Install macOS build prerequisites
         if: runner.os == 'macOS'
-        run: brew install openssl readline sqlite3 xz tcl-tk@8 libb2 zstd
+        run: HOMEBREW_NO_INSTALL_UPGRADE=1 brew install openssl readline sqlite3 xz tcl-tk@8 libb2 zstd
       - name: Build package
         env:
           PYTHON_CONFIGURE_OPTS: --enable-optimizations

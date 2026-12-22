@@ -16,6 +16,24 @@ load test_helper
   assert_success "${PYENV_ROOT}/versions/3.4/bin/py.test"
 }
 
+@test "skips a directory and finds an executable in the next version" {
+  mkdir -p "${PYENV_ROOT}/versions/3.11/bin/demo"
+  create_alt_executable_in_version "3.12" "demo"
+
+  PYENV_VERSION=3.11:3.12 run pyenv-which demo
+  assert_success "${PYENV_ROOT}/versions/3.12/bin/demo"
+}
+
+@test "rejects a directory returned by a which hook" {
+  bats_require_minimum_version 1.5.0
+  create_hook which directory.bash <<'SH'
+PYENV_COMMAND_PATH="$PYENV_ROOT"
+SH
+
+  PYENV_VERSION=system run -127 pyenv-which demo
+  assert_failure "pyenv: demo: command not found"
+}
+
 @test "searches PATH for system version" {
   create_path_executable "kill-all-humans"
   create_executable "${PYENV_ROOT}/shims" "kill-all-humans"

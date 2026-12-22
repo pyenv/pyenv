@@ -44,12 +44,23 @@ fi
 
 prerequisites=(
   make build-essential libssl-dev zlib1g-dev libbz2-dev libreadline-dev
-  libsqlite3-dev curl git llvm libncurses5-dev libncursesw5-dev xz-utils
+  libsqlite3-dev curl git libncursesw5-dev xz-utils
   tk-dev libxml2-dev libxmlsec1-dev libffi-dev liblzma-dev libzstd-dev
 )
-optional=(
-  libgdbm-dev
-)
+
+if [[ -n $all ]]; then
+  optional=(
+    libgdbm-dev
+  )
+
+  eval "$(python-build --lib)"
+  detect_platform
+
+  # Ubutnu 24.04 doesn't provide mpdecimal for some reason.
+  if [[ $distro != "ubuntu 24.04" ]]; then
+    optional+=(libmpdec-dev)
+  fi
+fi
 
 if [ "$(id -u)" -eq 0 ]; then
   apt_get=(apt-get)

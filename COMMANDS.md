@@ -51,11 +51,6 @@ configured local version. You can also unset the local version:
 
     $ pyenv local --unset
 
-Previous versions of pyenv stored local version specifications in a
-file named `.pyenv-version`. For backwards compatibility, pyenv will
-read a local version specified in an `.pyenv-version` file, but a
-`.python-version` file in the same directory will take precedence.
-
 
 ### `pyenv local` (advanced)
 
