@@ -823,7 +823,7 @@ class Url:
             session = requests_html.HTMLSession()
         logger.info(f"Downloading and computing hash of {url}")
         h=hashlib.sha256()
-        r=session.get(url,stream=True,timeout=30)
+        r=Requests.get(url, session=session, stream=True)
         total_bytes=int(r.headers.get('content-length',0)) or float('inf')
         with tqdm.tqdm(total=total_bytes, unit='B', unit_scale=True, unit_divisor=1024) as t:
             for c in r.iter_content(1024):
