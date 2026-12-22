@@ -179,7 +179,7 @@ else # Same for bash < 4.
     registered_shims=()
 
     register_shim() {
-      local IFS=/
+      local IFS=/ LC_ALL=C
       if [[ "/${registered_shims[*]-}/" != *"/$1/"* ]]; then
         install_shims "$1"
         registered_shims+=("$1")
@@ -197,14 +197,7 @@ else # Same for bash < 4.
     remove_stale_shims() {
       local shim IFS=/ LC_ALL=C
       local names="/${registered_shims[*]-}/"
-      # pyenv-versions --executables sorts by byte, as does this glob.
-      # If the lists match, avoid searching the entire list for each shim.
-      # Hooks can change the order, so fall back to checking individual names.
-      local -a files=("$SHIM_PATH"/*)
-      if (( ${#files[@]} == 0 )) || [[ "/${files[*]##*/}/" == "$names" ]]; then
-        return
-      fi
-      for shim in "${files[@]}"; do
+      for shim in "$SHIM_PATH"/*; do
         if [[ "$names" != *"/${shim##*/}/"* ]]; then
           rm -f "$shim"
         fi
