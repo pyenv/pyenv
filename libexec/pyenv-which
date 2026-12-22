@@ -22,7 +22,7 @@ if [ "${1:-}" = "--complete" ]; then
   exec pyenv-shims --short
 fi
 
-system="system"
+SKIP_SYSTEM=
 SKIP_ADVICE=
 PYENV_COMMAND="${1:-}"
 
@@ -34,7 +34,7 @@ do
       shift
       ;;
     --nosystem)
-      system=
+      SKIP_SYSTEM=1
       shift
       ;;
     *)
@@ -76,10 +76,13 @@ unset _PYENV_CACHED_VERSION_NAME
 
 nonexistent_versions=()
 PYENV_COMMAND_PATH=
+version_path=
 
-for version in ${versions[@]+"${versions[@]}"} "$system"; do
-  version_path=
+for version in ${versions[@]+"${versions[@]}"} system; do
   if [ "$version" = "system" ]; then
+    # This applies both to selected versions and to the implicit fallback.
+    [ -z "$SKIP_SYSTEM" ] || continue
+    version_path=
     PROGRAM="$(echo "$PYENV_COMMAND" | tr a-z- A-Z_ | sed 's/[^A-Z0-9_]/_/g')"
     NR_CUSTOM_SHIM_PATHS="_PYENV_SHIM_PATHS_$PROGRAM"
     custom_shims=
