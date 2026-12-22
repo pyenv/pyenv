@@ -236,15 +236,16 @@ OUT
 }
 
 @test "finds a system command with custom shim paths without tr or sed on Bash 4+" {
+  local alt="$BATS_TEST_TMPDIR/alt"
   create_path_executable "PiP-3.12"
-  create_executable "$BATS_TEST_TMPDIR/alt" "PiP-3.12"
+  create_executable "$alt" "PiP-3.12"
   if (( BASH_VERSINFO[0] >= 4 )); then
-    create_stub tr "exit 1"
-    create_stub sed "exit 1"
+    create_executable "$alt" tr 'echo "unexpected tr call" >&2; exit 1'
+    create_executable "$alt" sed 'echo "unexpected sed call" >&2; exit 1'
   fi
 
-  PATH="$BATS_TEST_TMPDIR/alt:$PATH" _PYENV_SHIM_PATHS_PIP_3_12="$BATS_TEST_TMPDIR/alt" \
-    PYENV_VERSION=system run pyenv-which PiP-3.12
+  PATH="$alt:$PATH" _PYENV_SHIM_PATHS_PIP_3_12="$alt" PYENV_VERSION=system \
+    run pyenv-which PiP-3.12
   assert_success "$PYENV_TEST_DIR/bin/PiP-3.12"
 }
 
