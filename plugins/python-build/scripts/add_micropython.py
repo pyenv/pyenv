@@ -63,7 +63,7 @@ def list_releases(session: requests.Session) -> list[tuple[Version, str, str]]:
     releases = []
     for release in response.json():
         version = Version(release["tag_name"])
-        if release["prerelease"] or version < MIN_VERSION:
+        if release["draft"] or release["prerelease"] or version < MIN_VERSION:
             continue
         assets = {asset["name"]: asset for asset in release["assets"]}
         archive = assets.get(f"micropython-{version}.tar.xz")

@@ -15,10 +15,13 @@ import add_micropython
 SHA256 = "d925a7c664e79a2bdf3dfcb285ba5e2237041cc35a0bd4ee573b6c5711efeca0"
 
 
-def release(version, *, archive=True, digest="sha256:" + SHA256, prerelease=False):
+def release(version, *, archive=True, digest="sha256:" + SHA256, draft=False, prerelease=False):
     name = f"micropython-{version}.tar.xz"
     asset = {"name": name, "digest": digest, "browser_download_url": f"https://example.org/{name}"}
-    return {"tag_name": f"v{version}", "prerelease": prerelease, "assets": [asset] if archive else []}
+    return {
+        "tag_name": f"v{version}", "draft": draft, "prerelease": prerelease,
+        "assets": [asset] if archive else [],
+    }
 
 
 class AddMicroPythonTests(unittest.TestCase):
@@ -46,6 +49,7 @@ class AddMicroPythonTests(unittest.TestCase):
     def test_only_new_releases_are_added(self):
         (self.out_dir / "micropython-1.29.0").write_text("existing\n")
         self.releases = [
+            release("1.33.0", draft=True),
             release("1.32.0", prerelease=True),
             release("1.31.1", archive=False),
             release("1.31.0"),
