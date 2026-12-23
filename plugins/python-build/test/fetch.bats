@@ -217,3 +217,46 @@ argc=6
 [http://example.com/file.tar.gz]
 OUT
 }
+
+@test "failed tarball extraction aborts build instead of continuing" {
+  touch "${PYTHON_BUILD_BUILD_PATH}/package-1.0.0.tar.gz"
+  stub tar "xzf package-1.0.0.tar.gz : mkdir -p package-1.0.0; echo 'tar: Unexpected EOF in archive' >&2; exit 2"
+
+  run_inline_definition <<DEF
+install_package "package-1.0.0" "http://example.com/packages/package-1.0.0.tar.gz" copy
+DEF
+  assert_failure
+  assert_output_contains "tar: Unexpected EOF in archive"
+  refute_line "Installing package-1.0.0..."
+  assert [ -f "${PYTHON_BUILD_BUILD_PATH}/package-1.0.0.tar.gz" ]
+  unstub tar
+}
+
+@test "failed zip extraction aborts build instead of continuing" {
+  touch "${PYTHON_BUILD_BUILD_PATH}/package-1.0.0.zip"
+  stub unzip "package-1.0.0.zip : mkdir -p package-1.0.0; echo 'unzip: corrupt archive' >&2; exit 3"
+
+  run_inline_definition <<DEF
+install_zip "package-1.0.0" "http://example.com/packages/package-1.0.0.zip" copy
+DEF
+  assert_failure
+  assert_output_contains "unzip: corrupt archive"
+  refute_line "Installing package-1.0.0..."
+  assert [ -f "${PYTHON_BUILD_BUILD_PATH}/package-1.0.0.zip" ]
+  unstub unzip
+}
+
+@test "failed jar extraction aborts build instead of continuing" {
+  touch "${PYTHON_BUILD_BUILD_PATH}/package-1.0.0.jar"
+  export JAVA=java
+  stub java "-jar ${PYTHON_BUILD_BUILD_PATH}/package-1.0.0.jar -s -d ${PYTHON_BUILD_BUILD_PATH}/package-1.0.0 : mkdir -p package-1.0.0; echo 'java: corrupt jar' >&2; exit 1"
+
+  run_inline_definition <<DEF
+install_jar "package-1.0.0" "http://example.com/packages/package-1.0.0.jar" copy
+DEF
+  assert_failure
+  assert_output_contains "java: corrupt jar"
+  refute_line "Installing package-1.0.0..."
+  assert [ -f "${PYTHON_BUILD_BUILD_PATH}/package-1.0.0.jar" ]
+  unstub java
+}
