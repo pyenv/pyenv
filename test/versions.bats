@@ -224,18 +224,7 @@ OUT
   create_alt_executable_in_version "moo" "moopython"
 
   run pyenv-versions --skip-aliases --skip-envs --executables
-  assert_success
-  #The sort order does not matter for this functionality. However,
-  #MacOS 15 `sort` sorts differently that Linux's due to a different LC_COLLATE definition for en-US:
-  #https://unix.stackexchange.com/questions/362728/why-does-gnu-sort-sort-differently-on-my-osx-machine-and-linux-machine
-  #So to get a match, we have to check against the same order that the local `sort` produces
-  sort <<OUT | assert_output
-moopython
-python
-python1
-python_bar
-python_foo
-OUT
+  assert_success "moopython/python/python1/python_bar/python_foo/"
 }
 
 @test "--known is an alias to pyenv-install --list" {

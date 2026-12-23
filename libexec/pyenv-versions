@@ -12,7 +12,7 @@
 #                     An alias to `pyenv install --list'
 #   --executables     Internal. Overrides other options.
 #                     Optimally get a deduplicated list of all executable names in Pyenv-managed
-#                     versions and environments for `pyenv rehash'
+#                     versions and environments for `pyenv rehash'. Names are separated by slashes.
 #
 
 set -euo pipefail
@@ -51,10 +51,15 @@ versions_dir="${PYENV_ROOT}/versions"
 # Fast path for rehash: skip filtering and link resolution
 if [[ -n "$executables" ]]; then
   if [ -d "$versions_dir" ]; then
+    # Avoid locale-aware collation when expanding the globs.
+    LC_COLLATE=C
     shopt -s dotglob nullglob
-    # MacOS 12+ and FreeBSD 15 support `xargs -r -0' and `basename -a'
-    # `sort -u` is simpler and a bit faster than `awk '!seen[$0]++'`, with the same result for rehash purposes
-    printf '%s\0' "$versions_dir"/*/bin/* "$versions_dir"/*/envs/*/bin/* | xargs -0 -r basename -a | sort -u
+    files=("$versions_dir"/*/bin/* "$versions_dir"/*/envs/*/bin/*)
+    if (( ${#files[@]} )); then
+      # Deduplicate byte for byte. Only NUL and / are impossible in a
+      # basename, and command substitution cannot carry NUL.
+      printf '%s\0' "${files[@]##*/}" | LC_ALL=C sort -zu | LC_ALL=C tr '\0' /
+    fi
     shopt -u dotglob nullglob
   fi
   exit 0

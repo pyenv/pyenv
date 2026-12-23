@@ -14,7 +14,7 @@
 #   -g/--debug       Build a debug version
 #
 
-PYTHON_BUILD_VERSION="2.8.15"
+PYTHON_BUILD_VERSION="2.9.1"
 
 OLDIFS="$IFS"
 
@@ -969,7 +969,11 @@ package_option() {
 #   Compilers (GCC/Clang) do not read CFLAGS/CPPFLAGS/LDFLAGS directly; these
 #   variables are parsed by downstream build tools:
 #   - GNU/BSD make executes recipes via /bin/sh -c (POSIX shell quoting).
-#   - Autoconf ./configure runs compiler/linker checks via eval (POSIX shell).
+#   - Autoconf ./configure runs compiler/linker checks via a single
+#     `eval "$ac_link"` where `$CFLAGS $CPPFLAGS $LDFLAGS` are unquoted
+#     parameter expansions: the shell performs word splitting and pathname
+#     expansion, NOT quote removal, so literal quotes inside those variables
+#     are passed verbatim to the compiler/linker.
 #   - CPython sysconfig/distutils splits flag vars with shlex.split(posix=True).
 #   - Compiler @file response files (GNU libiberty buildargv / LLVM
 #     TokenizeGNUCommandLine) also support single/double quotes and backslashes.
@@ -1107,8 +1111,8 @@ parse_flags() {
 # Shell-quote a single flag into a named scalar variable only if it is empty or
 # contains whitespace/shell metacharacters. Plain flags (e.g. -I/opt/include,
 # -Wl,-rpath,/opt/lib) are left unquoted; special values use POSIX single
-# quoting ('...' with embedded ' escaped as '\''), which is understood
-# uniformly by /bin/sh, make, Autoconf ./configure, and Python's shlex.split.
+# quoting ('...' with embedded ' escaped as '\''), which round-trips cleanly
+# through parse_flags (used by filter_flag_var on *_OPTS variables).
 quote_flag() {
   local _qf_dest="$1"
   local _qf_arg="$2"
@@ -1182,14 +1186,12 @@ _format_new_flags() {
   shift 2
   local -a _fnf_existing=()
   local -a _fnf_new=()
-  if ! parse_flags _fnf_existing "${!_fnf_var}"; then
-    format_flags "$_fnf_dest" "$@"
-    return 0
-  fi
+  parse_flags _fnf_existing "${!_fnf_var}" || _fnf_existing=()
   local _fnf_arg _fnf_next
   while [ "$#" -gt 0 ]; do
     _fnf_arg="$1"
     shift
+    [ -n "$_fnf_arg" ] || continue
     case "$_fnf_arg" in
     -isysroot | -I | -L | -F | -Xlinker | -framework | -include | -iquote | -isystem )
       if [ "$#" -gt 0 ]; then
@@ -1210,7 +1212,8 @@ _format_new_flags() {
       _fnf_existing[${#_fnf_existing[@]}]="$_fnf_arg"
     fi
   done
-  format_flags "$_fnf_dest" ${_fnf_new[@]+"${_fnf_new[@]}"}
+  local IFS=" "
+  printf -v "$_fnf_dest" '%s' "${_fnf_new[*]}"
 }
 
 append_flags() {
@@ -1225,6 +1228,8 @@ append_flags() {
   fi
 }
 
+# Prepend arguments as space-separated unquoted flags to an exported compiler
+# or linker flag envvar (see append_flags for why flags are left unquoted).
 prepend_flags() {
   local _pf_var="$1"
   shift
