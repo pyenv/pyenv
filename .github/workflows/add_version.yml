@@ -25,10 +25,11 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-python-build-scripts
 
-      # So that they aren't added again. add_cpython.py checks auto_add_version/* itself
+      # So that they aren't added again. add_cpython.py checks that itself
+      # since it must not base new versions on unmerged ones
       - name: get versions that already have a PR
         run: |
-          for branch in $(git for-each-ref --format='%(refname)' refs/remotes/origin/auto_add); do
+          for branch in $(git for-each-ref --format='%(refname)' --exclude=refs/remotes/origin/auto_add/cpython refs/remotes/origin/auto_add); do
             git diff --name-only --diff-filter=A HEAD..."$branch" -- plugins/python-build/share \
               | xargs -r git checkout "$branch" --
           done
@@ -66,10 +67,9 @@ jobs:
             #0 means new version found, 1 not found, 2 another error
             if result.returncode == 0:
               versions = result.stdout.splitlines()
-              prefix = 'auto_add_version' if flavor == 'cpython' else f'auto_add/{flavor}'
               found.append({
                 'flavor': flavor,
-                'branch_name': f'{prefix}/{"_".join(versions)}',
+                'branch_name': f'auto_add/{flavor}/{"_".join(versions)}',
                 'pr_name': f'Add {name}{", ".join(versions)}',
               })
               subprocess.check_call(['git', 'diff', '--cached', '--binary', f'--output={patches}/{flavor}'])
