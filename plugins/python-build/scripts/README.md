@@ -2,6 +2,13 @@
 
 Install dependencies with `pip install -r requirements.txt`.
 
+`.github/workflows/add_version.yml` runs the `add_*` scripts listed in it on a schedule and makes a pull request for each flavor that has something new.
+For that, a script should:
+
+* accept `--verbose`
+* print the versions it has added to stdout, one per line
+* exit with 0 if it has added something, 1 if there is nothing new and 2 if there was an error
+
 ## add_miniconda.py
 
 ```_add_miniconda
