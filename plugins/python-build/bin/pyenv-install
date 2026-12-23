@@ -159,7 +159,7 @@ declare -a ALIASES
 for i in "${!DEFINITIONS[@]}"; do
   definition="${DEFINITIONS[$i]}"
   alias="${definition##*:}"
-  if [[ "$definition" == *:* ]] && [ ! -e "$definition" ] && [ "$alias" != "latest" ]; then
+  if [[ "$definition" == *:* ]] && [ ! -f "$definition" ] && [ "$alias" != "latest" ]; then
     case "$alias" in
     "" | . | .. | */* )
       echo "pyenv: invalid version alias \`$alias'" >&2

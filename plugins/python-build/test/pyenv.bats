@@ -82,6 +82,20 @@ OUT
   unstub pyenv-latest
 }
 
+@test "install still splits alias when a directory has the same name" {
+  stub_python_build_lib
+  stub_python_build
+
+  mkdir -p "${BATS_TEST_TMPDIR}/3.4.2:myalias"
+  pushd "$BATS_TEST_TMPDIR" >/dev/null
+  run pyenv-install "3.4.2:myalias"
+  popd >/dev/null
+  assert_success "python-build 3.4.2 ${PYENV_ROOT}/versions/myalias"
+
+  unstub python-build
+  unstub pyenv-latest
+}
+
 @test "install multiple versions" {
   stub_python_build_lib
   stub_python_build
