@@ -336,6 +336,9 @@ enable caching by just creating that directory.
 The name of the would-be cached file is reported by Pyenv in the "Downloading &lt;filename&gt;..." message.
 It's possible to warm up the cache by manually putting the file there under an appropriate name.
 
+Installer scripts without a checksum and nightly packages don't use the cache because there's no way to tell
+if a cached file is outdated. These are mostly rolling releases that always have the same file name, e.g. `miniconda3-latest`.
+
 ### Keeping the build directory after installation
 
 Both `python-build` and `pyenv install` accept the `-k` or `--keep` flag, which

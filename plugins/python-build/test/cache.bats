@@ -73,6 +73,40 @@ _setup() {
 }
 
 
+@test "script without checksum bypasses download cache" {
+  stub curl "-q -o * -*S* http://example.com/* : echo current > \$3"
+
+  echo outdated > "${PYTHON_BUILD_CACHE_PATH}/script-latest.sh"
+
+  run_inline_definition <<DEF
+install_script "script-latest" "http://example.com/script-latest.sh" copy
+DEF
+
+  assert_success
+  assert [ "$(cat "${INSTALL_ROOT}/script-latest.sh")" = current ]
+  assert [ "$(cat "${PYTHON_BUILD_CACHE_PATH}/script-latest.sh")" = outdated ]
+
+  unstub curl
+}
+
+
+@test "nightly package bypasses download cache" {
+  stub curl "-q -o * -*S* http://example.com/* : cp $FIXTURE_ROOT/package-1.0.0.tar.gz \$3"
+
+  echo outdated > "${PYTHON_BUILD_CACHE_PATH}/package-latest.tar.gz"
+
+  run_inline_definition <<DEF
+install_nightly_package "package-latest" "http://example.com/package-latest.tar.gz" "package-*" copy
+DEF
+
+  assert_success
+  assert [ -x "${INSTALL_ROOT}/bin/package" ]
+  assert [ "$(cat "${PYTHON_BUILD_CACHE_PATH}/package-latest.tar.gz")" = outdated ]
+
+  unstub curl
+}
+
+
 @test "nonexistent cache directory is ignored" {
   stub curl "-q -o * -*S* http://example.com/* : cp $FIXTURE_ROOT/\${5##*/} \$3"
 
