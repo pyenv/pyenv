@@ -31,7 +31,8 @@ rehashed
 OUT
 }
 
-# Run `pyenv-install 3.6.2` with the given install hook that sends it SIGINT
+# Run `pyenv-install 3.6.2` with the given install hook and build definition,
+# one of which is expected to send SIGINT
 run_interrupted_install() {
   cat > "${HOOK_PATH}/install.bash" <<<"$1"
   stub pyenv-hooks "install : echo '$HOOK_PATH'/install.bash"
@@ -39,7 +40,7 @@ run_interrupted_install() {
 
   local definition="${BATS_TEST_TMPDIR}/3.6.2"
   stub pyenv-latest "echo $definition"
-  cat > "$definition" <<<'mkdir -p "$PREFIX_PATH/bin"'
+  cat > "$definition" <<<"${2:-mkdir -p \"\$PREFIX_PATH/bin\"}"
 
   # `bats -j' runs tests in the background where SIGINT is ignored,
   # and Bash can't trap a signal that was ignored when it started
@@ -56,9 +57,12 @@ run_interrupted_install() {
 }
 
 @test "pyenv-install interrupted during the build removes the incomplete version" {
-  run_interrupted_install "before_install 'mkdir -p \"\$PREFIX/incomplete\"; kill -INT \$\$'"
+  # Like Ctrl-C, signal both `pyenv-install' and `python-build'
+  run_interrupted_install '' 'mkdir -p "$PREFIX_PATH/bin"; touch "$BATS_TEST_TMPDIR/build-started"; kill -INT $PPID $$'
 
-  refute [ -d "${PYENV_ROOT}/versions/3.6.2/incomplete" ]
+  assert_failure
+  assert [ -e "${BATS_TEST_TMPDIR}/build-started" ]
+  refute [ -d "${PYENV_ROOT}/versions/3.6.2" ]
 }
 
 @test "pyenv-install interrupted after the build keeps the installed version" {
