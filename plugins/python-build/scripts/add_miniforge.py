@@ -112,7 +112,7 @@ def py_version(version):
 def supported(filename):
     return ('pypy' not in filename) and ('Windows' not in filename) and (not filename.endswith('.pkg'))
 
-def add_version(release, distributions):
+def add_version(release, distributions, *, dry_run=False):
     added = False
     tag_name = release['tag_name']
     download_urls = { f['name']: f['browser_download_url'] for f in release['assets'] }
@@ -129,15 +129,17 @@ def add_version(release, distributions):
         if count > 0:
             output_file = out_dir / distribution_specs[0]['installer_filename']
 
-            logger.info(f'Writing {count} specs for {distribution} to {output_file}')
-
             script_str = install_script_fmt.format(
                 install_lines="\n".join([install_line_fmt.format_map(s) for s in distribution_specs]),
                 flavor=distribution_specs[0]['flavor'],
             )
 
-            with open(output_file, 'w') as f:
-                f.write(script_str)
+            if dry_run:
+                print(f"---- DRY RUN SCRIPT FOR {output_file} ----")
+                print(script_str, end="")
+            else:
+                logger.info(f'Writing {count} specs for {distribution} to {output_file}')
+                output_file.write_text(script_str, encoding='utf-8')
             added = True
         else:
             logger.info(f'Did not find specs for {distribution}')
@@ -145,7 +147,7 @@ def add_version(release, distributions):
     return added
 
 
-def main():
+def main(*, dry_run=False):
     headers = {}
     if token := os.environ.get('GITHUB_TOKEN'):
         headers['Authorization'] = f'Bearer {token}'
@@ -172,8 +174,9 @@ def main():
         missing = [dist for dist in distributions if not any(out_dir.glob(f'{dist}*-{version}'))]
         if missing:
             logger.info(f'Downloading {version}')
-            if add_version(release, missing):
-                print(version)
+            if add_version(release, missing, dry_run=dry_run):
+                if not dry_run:
+                    print(version)
                 added = True
 
     return 0 if added else 1
@@ -193,7 +196,7 @@ if __name__ == '__main__':
     if parsed.verbose: logging.getLogger().setLevel(logging.DEBUG)
 
     try:
-        sys.exit(main())
+        sys.exit(main(dry_run=parsed.dry_run))
     except Exception:
         logging.exception('Unhandled exception occurred')
         sys.exit(2)
