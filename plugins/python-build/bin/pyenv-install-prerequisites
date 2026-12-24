@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Summary: Install Python build prerequisites on Debian-based systems
+# Summary: Install Python build prerequisites using the system package manager
 #
 # Usage: pyenv install-prerequisites [-a|--all]
 #
@@ -37,39 +37,77 @@ while (($#)); do
   shift
 done
 
-if ! command -v apt-get >/dev/null; then
+unsupported() {
   echo "pyenv: installing build prerequisites is not supported on this system" >&2
   exit 1
-fi
+}
 
-prerequisites=(
-  make build-essential libssl-dev zlib1g-dev libbz2-dev libreadline-dev
-  libsqlite3-dev curl git libncursesw5-dev xz-utils
-  tk-dev libxml2-dev libxmlsec1-dev libffi-dev liblzma-dev libzstd-dev
-)
-
-if [[ -n $all ]]; then
-  optional=(
-    libgdbm-dev
+use_apt() {
+  prerequisites=(
+    make build-essential libssl-dev zlib1g-dev libbz2-dev libreadline-dev
+    libsqlite3-dev curl git libncursesw5-dev xz-utils
+    tk-dev libxml2-dev libxmlsec1-dev libffi-dev liblzma-dev libzstd-dev
   )
 
+  if [[ -n $all ]]; then
+    optional=(
+      libgdbm-dev
+    )
+
+    eval "$(python-build --lib)"
+    detect_platform
+
+    # Ubutnu 24.04 doesn't provide mpdecimal for some reason.
+    if [[ $distro != "ubuntu 24.04" ]]; then
+      optional+=(libmpdec-dev)
+    fi
+  fi
+
+  set_sudo
+  "${sudo[@]}" apt-get update -q
+  "${sudo[@]}" apt-get install -yq "${prerequisites[@]}" ${all:+"${optional[@]}"}
+}
+
+use_dnf() {
   eval "$(python-build --lib)"
   detect_platform
 
-  # Ubutnu 24.04 doesn't provide mpdecimal for some reason.
-  if [[ $distro != "ubuntu 24.04" ]]; then
-    optional+=(libmpdec-dev)
+  # Package names and repositories can differ in other distros with dnf.
+  [[ $distro == "fedora "* ]] || unsupported
+
+  prerequisites=(
+    make gcc patch zlib-devel bzip2 bzip2-devel readline-devel sqlite sqlite-devel
+    tk8-devel libffi-devel xz-devel libuuid-devel gdbm-libs libnsl2 libzstd-devel
+  )
+  # The default OpenSSL is 4 since Fedora 45, older Python versions need 3.
+  if [[ ${distro#fedora } -ge 45 ]]; then
+    prerequisites+=(openssl3-devel)
+  else
+    prerequisites+=(openssl-devel)
   fi
-fi
+  optional=(
+    gdbm-devel mpdecimal-devel
+  )
 
-if [ "$(id -u)" -eq 0 ]; then
-  apt_get=(apt-get)
-elif command -v sudo >/dev/null; then
-  apt_get=(sudo apt-get)
+  set_sudo
+  "${sudo[@]}" dnf install -yq "${prerequisites[@]}" ${all:+"${optional[@]}"}
+}
+
+set_sudo() {
+  if [ "$(id -u)" -eq 0 ]; then
+    sudo=()
+  elif command -v sudo >/dev/null; then
+    sudo=(sudo)
+  else
+    echo "pyenv: sudo is required to install build prerequisites" >&2
+    exit 1
+  fi
+}
+
+if command -v apt-get >/dev/null; then
+  use_apt
+elif command -v dnf >/dev/null; then
+  use_dnf
 else
-  echo "pyenv: sudo is required to install build prerequisites" >&2
-  exit 1
+  unsupported
 fi
-
-"${apt_get[@]}" update -q
-"${apt_get[@]}" install -yq "${prerequisites[@]}" ${all:+"${optional[@]}"}
