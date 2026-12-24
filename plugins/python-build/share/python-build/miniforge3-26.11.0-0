@@ -1,0 +1,28 @@
+case "$(anaconda_architecture 2>/dev/null || true)" in
+"Linux-aarch64" )
+  install_script "Miniforge3-26.11.0-0-Linux-aarch64.sh" "https://github.com/conda-forge/miniforge/releases/download/26.11.0-0/Miniforge3-26.11.0-0-Linux-aarch64.sh#52ee785a0d93d7ad9d917bb02acba83e4ffa86d5ea8d39e1fca34a0f88493648" "miniconda" verify_py314
+  ;;
+"Linux-ppc64le" )
+  install_script "Miniforge3-26.11.0-0-Linux-ppc64le.sh" "https://github.com/conda-forge/miniforge/releases/download/26.11.0-0/Miniforge3-26.11.0-0-Linux-ppc64le.sh#671b2563762edf962de1eabbaf55ab61505ad0b90acd2029daf73473d52359d6" "miniconda" verify_py314
+  ;;
+"Linux-riscv64" )
+  install_script "Miniforge3-26.11.0-0-Linux-riscv64.sh" "https://github.com/conda-forge/miniforge/releases/download/26.11.0-0/Miniforge3-26.11.0-0-Linux-riscv64.sh#666bbeaf359a5a650a9637874c6f0cbd0b2ed28414022024b35d4877cd31a865" "miniconda" verify_py314
+  ;;
+"Linux-x86_64" )
+  install_script "Miniforge3-26.11.0-0-Linux-x86_64.sh" "https://github.com/conda-forge/miniforge/releases/download/26.11.0-0/Miniforge3-26.11.0-0-Linux-x86_64.sh#40056e9f80834988db372dd68fe3c62d1dde98ea1d83d47c68e3850e64d188d7" "miniconda" verify_py314
+  ;;
+"MacOSX-arm64" )
+  install_script "Miniforge3-26.11.0-0-MacOSX-arm64.sh" "https://github.com/conda-forge/miniforge/releases/download/26.11.0-0/Miniforge3-26.11.0-0-MacOSX-arm64.sh#f509ae502e54439ac040dc2bd16fe4fb6e94fcc69d268bc3ed4043e055bbcf73" "miniconda" verify_py314
+  ;;
+"MacOSX-x86_64" )
+  install_script "Miniforge3-26.11.0-0-MacOSX-x86_64.sh" "https://github.com/conda-forge/miniforge/releases/download/26.11.0-0/Miniforge3-26.11.0-0-MacOSX-x86_64.sh#2852b36316bea41257e46078fb2c0562fa0fd05d9f0d3f5fb242abe449edea7e" "miniconda" verify_py314
+  ;;
+* )
+  { echo
+    colorize 1 "ERROR"
+    echo ": The binary distribution of Miniforge is not available for $(anaconda_architecture 2>/dev/null || true)."
+    echo
+  } >&2
+  exit 1
+  ;;
+esac
