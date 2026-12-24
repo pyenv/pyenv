@@ -4,9 +4,8 @@ Creating a release
 The release of the new version of Pyenv is done via GitHub Releases.
 
 The daily Release workflow bumps the micro version when installation definitions
-were added or changed and both push workflows passed. If publishing fails after
-the push, rerun Release to publish the same tag. For manual releases, follow the
-checklist below.
+change and both push workflows pass. If publishing fails after the push, rerun
+Release to publish the same tag. For manual releases, follow the checklist below.
 
 Release checklist:
 * Start [drafting a new release on GitHub](https://github.com/pyenv/pyenv/releases) to generate a summary of changes.  

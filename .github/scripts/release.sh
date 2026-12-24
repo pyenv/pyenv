@@ -7,11 +7,11 @@ tag="${released%.*}.$((${released##*.} + 1))"
 bot='262257361+pyenv-bot[bot]@users.noreply.github.com'
 
 # A rerun checks out the original commit, which may be one commit behind our tag.
-tagger=$(git tag -l "$tag" --format='%(taggeremail:trim)')
-if [[ $tagger != "$bot" ]]; then
-  # Leave manual tags and prereleases alone.
+if git show-ref --verify --quiet "refs/tags/$tag"; then
+  [[ $(git tag -l "$tag" --format='%(taggeremail:trim)') == "$bot" ]] || exit 0
+else
   [[ $(git describe --first-parent --tags --abbrev=0) == "$released" ]] || exit 0
-  changes=$(git diff --name-only --no-renames --diff-filter=AM "$released" HEAD -- plugins/python-build/share/python-build)
+  changes=$(git diff --name-only "$released" HEAD -- plugins/python-build/share/python-build)
   [[ -n $changes ]] || exit 0
 
   notes="$RUNNER_TEMP/notes.md"
@@ -22,7 +22,8 @@ if [[ $tagger != "$bot" ]]; then
   {
     head -n 2 CHANGELOG.md
     echo "## Release $tag"
-    sed '1d; /^$/q' "$notes"
+    sed -n '1d; /^## /q; /^[*-] /p' "$notes"
+    echo
     tail -n +3 CHANGELOG.md
   } > "$RUNNER_TEMP/changelog"
   mv "$RUNNER_TEMP/changelog" CHANGELOG.md
