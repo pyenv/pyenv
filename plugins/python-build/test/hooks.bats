@@ -31,6 +31,42 @@ rehashed
 OUT
 }
 
+# Run `pyenv-install 3.6.2` with the given install hook that sends it SIGINT
+run_interrupted_install() {
+  cat > "${HOOK_PATH}/install.bash" <<<"$1"
+  stub pyenv-hooks "install : echo '$HOOK_PATH'/install.bash"
+  stub pyenv-rehash true
+
+  local definition="${BATS_TEST_TMPDIR}/3.6.2"
+  stub pyenv-latest "echo $definition"
+  cat > "$definition" <<<'mkdir -p "$PREFIX_PATH/bin"'
+
+  # `bats -j' runs tests in the background where SIGINT is ignored,
+  # and Bash can't trap a signal that was ignored when it started
+  run perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' pyenv-install "$definition"
+}
+
+@test "pyenv-install interrupted before the build doesn't remove PREFIX from the environment" {
+  export PREFIX="${BATS_TEST_TMPDIR}/outside"
+  mkdir -p "$PREFIX"
+
+  run_interrupted_install 'kill -INT $$'
+
+  assert [ -d "${BATS_TEST_TMPDIR}/outside" ]
+}
+
+@test "pyenv-install interrupted during the build removes the incomplete version" {
+  run_interrupted_install "before_install 'mkdir -p \"\$PREFIX/incomplete\"; kill -INT \$\$'"
+
+  refute [ -d "${PYENV_ROOT}/versions/3.6.2/incomplete" ]
+}
+
+@test "pyenv-install interrupted after the build keeps the installed version" {
+  run_interrupted_install "after_install 'kill -INT \$\$'"
+
+  assert [ -d "${PYENV_ROOT}/versions/3.6.2/bin" ]
+}
+
 @test "pyenv-uninstall hooks" {
   cat > "${HOOK_PATH}/uninstall.bash" <<OUT
 before_uninstall 'echo before: \$PREFIX'
