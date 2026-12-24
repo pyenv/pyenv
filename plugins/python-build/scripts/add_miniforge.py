@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-'Adds the latest miniforge and mambaforge releases.'
+'''Adds the latest miniforge and mambaforge releases.
+
+Prints the added versions to stdout.
+'''
 from pathlib import Path
 import argparse
 import logging
 import os
 import string
+import sys
 
 import requests
 
@@ -51,7 +55,9 @@ out_dir: Path = here.parent.parent / "share" / "python-build"
 
 def download_sha(url):
     logger.info(f'Downloading SHA file {url}')
-    tup = tuple(reversed(requests.get(url).text.replace('./', '').rstrip().split()))
+    response = requests.get(url)
+    response.raise_for_status()
+    tup = tuple(reversed(response.text.replace('./', '').rstrip().split()))
     logger.debug(f'Got {tup}')
     return tup
 
@@ -107,6 +113,7 @@ def supported(filename):
     return ('pypy' not in filename) and ('Windows' not in filename) and (not filename.endswith('.pkg'))
 
 def add_version(release, distributions):
+    added = False
     tag_name = release['tag_name']
     download_urls = { f['name']: f['browser_download_url'] for f in release['assets'] }
     # can assume that sha files are named similar to release files so can also check supported(on their names)
@@ -131,15 +138,27 @@ def add_version(release, distributions):
 
             with open(output_file, 'w') as f:
                 f.write(script_str)
+            added = True
         else:
             logger.info(f'Did not find specs for {distribution}')
 
+    return added
+
 
 def main():
-    for release in requests.get(f'https://api.github.com/repos/{MINIFORGE_REPO}/releases').json():
+    headers = {}
+    if token := os.environ.get('GITHUB_TOKEN'):
+        headers['Authorization'] = f'Bearer {token}'
+    response = requests.get(f'https://api.github.com/repos/{MINIFORGE_REPO}/releases', headers=headers)
+    response.raise_for_status()
+
+    added = False
+    for release in response.json():
         version = release['tag_name']
 
-        if version in SKIPPED_RELEASES:
+        # A release stays a prerelease until all of its files are uploaded:
+        # https://github.com/conda-forge/miniforge#release
+        if release['prerelease'] or version in SKIPPED_RELEASES:
             continue
 
         logger.debug(f'Looking for {version} in {out_dir}')
@@ -152,7 +171,11 @@ def main():
 
         if any(not list(out_dir.glob(f'{distribution}*-{version}')) for distribution in distributions):
             logger.info(f'Downloading {version}')
-            add_version(release, distributions)
+            if add_version(release, distributions):
+                print(version)
+                added = True
+
+    return 0 if added else 1
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
@@ -166,6 +189,10 @@ if __name__ == '__main__':
     )
     parsed = parser.parse_args()
 
-    if parsed.verbose: logging.getLogger.setLevel(logging.DEBUG)
+    if parsed.verbose: logging.getLogger().setLevel(logging.DEBUG)
 
-    main()
+    try:
+        sys.exit(main())
+    except Exception:
+        logging.exception('Unhandled exception occurred')
+        sys.exit(2)

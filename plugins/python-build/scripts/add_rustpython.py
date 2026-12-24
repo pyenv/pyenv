@@ -7,6 +7,8 @@ saving it to plugins/python-build/share/python-build.
 
 RustPython doesn't publish release archives, so the scripts clone the tag
 and pin it to its commit SHA, which python-build verifies.
+
+Prints the added versions to stdout.
 """
 from pathlib import Path
 import argparse
@@ -55,6 +57,7 @@ def main() -> int:
             print(code, end="")
         else:
             path.write_text(code, encoding="utf-8")
+            print(version)
         added = True
     return 0 if added else 1
 
