@@ -181,8 +181,11 @@ after_install() {
 }
 
 # Plan cleanup on unsuccessful installation.
+# INCOMPLETE_PREFIX is only set while a new version is being built, so that
+# an interrupt at any other time doesn't remove anything.
+INCOMPLETE_PREFIX=
 cleanup() {
-  [ -z "${PREFIX_EXISTS}" ] && rm -rf "$PREFIX"
+  [ -z "${INCOMPLETE_PREFIX}" ] || rm -rf "$INCOMPLETE_PREFIX"
 }
 
 trap cleanup SIGINT
@@ -198,7 +201,7 @@ for i in "${!DEFINITIONS[@]}"; do
   DEFINITION="${DEFINITIONS[$i]}"
   VERSION_ALIAS="${ALIASES[$i]}"
   STATUS=0
-  PREFIX_EXISTS=
+  INCOMPLETE_PREFIX=
 
   # Try to resolve a prefix if user indeed gave a prefix.
   # We install the version under the resolved name
@@ -213,7 +216,7 @@ for i in "${!DEFINITIONS[@]}"; do
   [ -n "$DEBUG" ] && VERSION_NAME="${VERSION_NAME}-debug"
   PREFIX="${PYENV_ROOT}/versions/${VERSION_ALIAS:-$VERSION_NAME}"
 
-  [ -d "${PREFIX}" ] && PREFIX_EXISTS=1
+  [ -d "${PREFIX}" ] || INCOMPLETE_PREFIX="$PREFIX"
 
   # If the installation prefix exists, prompt for confirmation unless
   # the --force option was specified.
@@ -300,6 +303,7 @@ for i in "${!DEFINITIONS[@]}"; do
   # Invoke `python-build` and record the exit status in $STATUS.
   python-build $KEEP $VERBOSE $HAS_PATCH $DEBUG "$DEFINITION" "$PREFIX" || \
       { STATUS=$?; [[ $STATUS -gt $COMBINED_STATUS ]] && COMBINED_STATUS=$STATUS; }
+  [[ $STATUS -eq 0 ]] && INCOMPLETE_PREFIX=
 
   # Display a more helpful message if the definition wasn't found.
   if [ "$STATUS" == "2" ]; then
