@@ -169,9 +169,10 @@ def main():
         else:
             distributions = DISTRIBUTIONS_PRE25
 
-        if any(not list(out_dir.glob(f'{distribution}*-{version}')) for distribution in distributions):
+        missing = [dist for dist in distributions if not any(out_dir.glob(f'{dist}*-{version}'))]
+        if missing:
             logger.info(f'Downloading {version}')
-            if add_version(release, distributions):
+            if add_version(release, missing):
                 print(version)
                 added = True
 
