@@ -80,6 +80,37 @@ OUT
   assert_line download-progress
 }
 
+@test "interactive wget download progress is both shown and logged" {
+  check_script_available
+  export TMPDIR="$BATS_TEST_TMPDIR"
+  export PYTHON_BUILD_WGET_OPTS=
+  export PYTHON_BUILD_HTTP_CLIENT=wget
+  stub wget '--show-progress --version : true' \
+    '** --show-progress ** http://example.com/* : "'"$BASH"'" -ec '\''echo download-progress >&2; "$FIXTURE_ROOT/fake_downloader" wget "$@"'\'' "$@"'
+
+  run run_with_script python-build "$FIXTURE_ROOT/definitions/without-checksum" "$INSTALL_ROOT"
+  assert_success
+  unstub wget
+  assert_line download-progress
+
+  run cat "$BATS_TEST_TMPDIR"/python-build.*.log
+  assert_success
+  assert_line download-progress
+}
+
+@test "interactive download with a wget that doesn't support --show-progress" {
+  check_script_available
+  export TMPDIR="$BATS_TEST_TMPDIR"
+  export PYTHON_BUILD_WGET_OPTS=
+  export PYTHON_BUILD_HTTP_CLIENT=wget
+  stub wget '--show-progress --version : false' \
+    '-nv -O * http://example.com/* : "$FIXTURE_ROOT/fake_downloader" wget "$@"'
+
+  run run_with_script python-build "$FIXTURE_ROOT/definitions/without-checksum" "$INSTALL_ROOT"
+  assert_success
+  unstub wget
+}
+
 @test "fetching from git repository" {
   stub git "clone --depth 1 --branch master http://example.com/packages/package.git package-dev : mkdir package-dev"
 

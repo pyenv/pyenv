@@ -551,7 +551,8 @@ http_head_wget() {
 
 http_get_wget() {
   local -a wget_progress=(-nv)
-  if [ -t 3 ]; then
+  # BusyBox's wget doesn't have this option
+  if [ -t 3 ] && wget --show-progress --version >/dev/null 2>&1; then
     wget_progress=(-nv --show-progress --progress=bar:force:noscroll)
   fi
   local cmd
