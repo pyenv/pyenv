@@ -2129,6 +2129,13 @@ use_homebrew() {
     }; then
       append_flags CPPFLAGS "-I${brew_prefix}/include"
       append_ldflags_libs "-L${brew_prefix}/lib" "-Wl,-rpath,${brew_prefix}/lib"
+      # In MacOS, ctypes.util.find_library() has its own hardcoded search path
+      # that includes /usr/local/lib but no other Homebrew prefixes
+      local dyld_py="Lib/ctypes/macholib/dyld.py"
+      if is_mac && [[ "$brew_prefix" != "/usr/local" && -f "$dyld_py" ]]; then
+        sed -i.bak "s|\"/usr/local/lib\"|\"${brew_prefix}/lib\", &|" "$dyld_py"
+        rm -f "${dyld_py}.bak"
+      fi
       lock_in homebrew
     fi
   fi
