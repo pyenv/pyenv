@@ -264,6 +264,39 @@ OUT
   done
 }
 
+@test "pypy: select the archive and checksum for each platform" {
+  run_inline_definition <<'OUT'
+install_package() { echo "$@"; }
+pypy_architecture() { echo "$arch_to_test"; }
+_PYTHON_BUILD_CACHE_SW_VERS=10.15
+aarch64_hash=a linux32_hash=b linux64_hash=c osarm64_hash=d osx64_hash=e
+for arch_to_test in linux-aarch64 linux linux64 osarm64 osx64; do
+  install_pypy_binary pypy-test tar.gz 10.15 verify_py312 ensurepip
+done
+OUT
+  assert_success
+  local url=https://downloads.python.org/pypy
+  assert_output <<OUT
+pypy-test-aarch64 $url/pypy-test-aarch64.tar.gz#a pypy verify_py312 ensurepip
+pypy-test-linux32 $url/pypy-test-linux32.tar.gz#b pypy verify_py312 ensurepip
+pypy-test-linux64 $url/pypy-test-linux64.tar.gz#c pypy verify_py312 ensurepip
+pypy-test-macos_arm64 $url/pypy-test-macos_arm64.tar.gz#d pypy verify_py312 ensurepip
+pypy-test-macos_x86_64 $url/pypy-test-macos_x86_64.tar.gz#e pypy verify_py312 ensurepip
+OUT
+}
+
+@test "pypy: suggest the source build on unsupported platforms" {
+  for arch in linux-ppc64 osx64; do
+    run_inline_definition_with_name --name=pypy3.12-8.1.1 <<OUT
+pypy_architecture() { echo "$arch"; }
+_PYTHON_BUILD_CACHE_SW_VERS=10.14
+install_pypy_binary pypy3.12-v8.1.1 tar.gz 10.15 verify_py312 ensurepip
+OUT
+    assert_equal "$status" 1
+    assert_output_contains "try 'pypy3.12-8.1.1-src'"
+  done
+}
+
 @test "pypy: create pypy* and python* symlinks" {
   mkdir -p "${BATS_TEST_TMPDIR}/pypy/bin"
   cd "${BATS_TEST_TMPDIR}/pypy"

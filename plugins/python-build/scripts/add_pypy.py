@@ -42,60 +42,7 @@ linux64_hash={checksum_linux64}
 osarm64_hash={checksum_osarm64}
 osx64_hash={checksum_osx64}
 
-### end of manual settings - following lines same for every download
-
-function pypy_pkg_data {{
-    # pypy architecture tag
-    local ARCH="${{1}}"
-    local basever="pypy${{PYVER}}-v${{VERSION}}"
-
-    # defaults
-    local cmd='install_package'  # use {file_ext}
-    local pkg="${{ARCH}}" # assume matches
-    local ext='tar.{file_ext}'
-    local hash='' # undefined
-
-    # select the hash, fix pkg if not match ARCH
-    case "${{ARCH}}" in
-    'linux-aarch64' )
-      hash="${{aarch64_hash}}"
-      pkg='aarch64'
-      ;;
-    'linux' )
-      hash="${{linux32_hash}}"
-      pkg='linux32'
-      ;;
-    'linux64' )
-      hash="${{linux64_hash}}"
-      ;;
-    'osarm64' )
-      hash="${{osarm64_hash}}"
-      pkg='macos_arm64'
-      ;;
-    'osx64' )
-      if require_osx_version "10.15"; then
-        hash="${{osx64_hash}}"
-        pkg='macos_x86_64'
-      else
-        pypy_binary_unavailable "${{ARCH}}, OS X < 10.15" "${{BASH_SOURCE[0]##*/}}-src"
-      fi
-      ;;
-    * )
-      pypy_binary_unavailable "${{ARCH}}" "${{BASH_SOURCE[0]##*/}}-src"
-      ;;
-    esac
-
-    local baseurl="https://downloads.python.org/pypy/${{basever}}"
-
-    # result - command, package dir, url+hash
-    echo "${{cmd}}" "${{basever}}-${{pkg}}" "${{baseurl}}-${{pkg}}.${{ext}}#${{hash}}"
-}}
-
-# determine command, package directory, url+hash
-declare -a pd="$(pypy_pkg_data "$(pypy_architecture 2>/dev/null || true)")"
-
-# install
-${{pd[0]}} "${{pd[1]}}" "${{pd[2]}}" 'pypy' "verify_py${{PYVER//./}}" '{ensurepip}'
+install_pypy_binary "pypy${{PYVER}}-v${{VERSION}}" "tar.{file_ext}" "10.15" "verify_py${{PYVER//./}}" "{ensurepip}"
 """.lstrip()
 
 SCRIPT_SRC = """
