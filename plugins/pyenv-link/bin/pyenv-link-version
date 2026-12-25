@@ -26,7 +26,7 @@ if ! {
 
     # work-around when realpath is unavailable
     realpath() {
-        (cd "$1" && pwd)
+        (cd -P "$1" && pwd)
     }
 fi
 
