@@ -10,6 +10,11 @@ liblzma-dev libzstd-dev"
 
   optional="libgdbm-dev libmpdec-dev"
   optional_ubuntu24="libgdbm-dev"
+
+  prerequisites_fedora="make gcc patch zlib-devel bzip2 bzip2-devel readline-devel \
+sqlite sqlite-devel tk8-devel libffi-devel xz-devel libuuid-devel gdbm-libs \
+libnsl2 libzstd-devel"
+  optional_fedora="gdbm-devel mpdecimal-devel"
 }
 
 stub_detect_platform() {
@@ -108,8 +113,45 @@ echo 'detect_platform() {
   unstub apt-get
   unstub id
 }
-@test "fails when apt-get is unavailable" {
+
+@test "installs with dnf in Fedora" {
+  stub_detect_platform "fedora 44"
+  stub id '-u : echo 1000'
+  stub dnf
+  stub sudo "dnf install -yq ${prerequisites_fedora} openssl-devel : true"
+
   PATH="$(path_without apt-get)" run pyenv-install-prerequisites
+
+  assert_success
+  unstub sudo
+  unstub dnf
+  unstub id
+}
+
+@test "installs OpenSSL 3 and optional prerequisites with --all in Fedora 45" {
+  stub_detect_platform "fedora 45"
+  stub id '-u : echo 0'
+  stub dnf "install -yq ${prerequisites_fedora} openssl3-devel ${optional_fedora} : true"
+
+  PATH="$(path_without apt-get)" run pyenv-install-prerequisites --all
+
+  assert_success
+  unstub dnf
+  unstub id
+}
+
+@test "fails in other distros with dnf" {
+  stub_detect_platform "almalinux 9.8"
+  stub dnf
+
+  PATH="$(path_without apt-get)" run pyenv-install-prerequisites
+
+  assert_failure "pyenv: installing build prerequisites is not supported on this system"
+  unstub dnf
+}
+
+@test "fails when no supported package manager is available" {
+  PATH="$(path_without apt-get dnf)" run pyenv-install-prerequisites
 
   assert_failure "pyenv: installing build prerequisites is not supported on this system"
 }
