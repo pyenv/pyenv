@@ -32,10 +32,24 @@ fi
 versions=("$@")
 shell="$(basename "${PYENV_SHELL:-${SHELL:-}}")"
 
+# Nushell cannot evaluate code, so for nu, print NUON values instead:
+# a string for the shell function to return, or a record of
+# environment variables to set (null unsets a variable).
+nuon_string() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  printf '"%s"' "$s"
+}
+
 if ! ((${#versions[@]})); then
   if [ -z "${PYENV_VERSION:-}" ]; then
     echo "pyenv: no shell-specific version configured" >&2
     exit 1
+  elif [ "$shell" = "nu" ]; then
+    nuon_string "$PYENV_VERSION"
+    echo
+    exit
   else
     echo 'echo "$PYENV_VERSION"'
     exit
@@ -50,6 +64,9 @@ if [ "${versions[0]}" = "--unset" ]; then
     ;;
   pwsh )
     echo '$Env:PYENV_VERSION, $Env:PYENV_VERSION_OLD = $null, $Env:PYENV_VERSION'
+    ;;
+  nu )
+    echo "{PYENV_VERSION_OLD: $(nuon_string "${PYENV_VERSION-}"), PYENV_VERSION: null}"
     ;;
   * )
     echo 'PYENV_VERSION_OLD="${PYENV_VERSION-}"'
@@ -78,6 +95,19 @@ else
   false
 end
 EOS
+    ;;
+  nu )
+    # All Nushell environment variables are exported, so the swap is done here.
+    if [ -n "${PYENV_VERSION_OLD+x}" ]; then
+      if [ -n "$PYENV_VERSION_OLD" ]; then
+        echo "{PYENV_VERSION_OLD: $(nuon_string "${PYENV_VERSION-}"), PYENV_VERSION: $(nuon_string "$PYENV_VERSION_OLD")}"
+      else
+        echo "{PYENV_VERSION_OLD: $(nuon_string "${PYENV_VERSION-}"), PYENV_VERSION: null}"
+      fi
+    else
+      echo "pyenv: PYENV_VERSION_OLD is not set" >&2
+      exit 1
+    fi
     ;;
   pwsh )
     cat <<EOS
@@ -124,6 +154,9 @@ if pyenv-prefix "${versions[@]}" >/dev/null; then
       ;;
     pwsh )
       echo '$Env:PYENV_VERSION, $Env:PYENV_VERSION_OLD = "'"${version}"'", $Env:PYENV_VERSION'
+      ;;
+    nu )
+      echo "{PYENV_VERSION_OLD: $(nuon_string "${PYENV_VERSION-}"), PYENV_VERSION: $(nuon_string "$version")}"
       ;;
     * )
       echo 'PYENV_VERSION_OLD="${PYENV_VERSION-}"'
