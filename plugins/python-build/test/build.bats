@@ -1102,8 +1102,11 @@ assert_custom_header_flags() {
   run_inline_definition <<DEF
 case "$flags_source" in
   global) CPPFLAGS="-DOTHER -I$custom_prefix/include" ;;
+  global-cflags) CFLAGS="-O2 -I$custom_prefix/include" ;;
   package) PYTHON_CPPFLAGS="-DOTHER -I$custom_prefix/include" ;;
+  package-cflags) PYTHON_CFLAGS="-O2 -I$custom_prefix/include" ;;
   configure) CONFIGURE_OPTS="CPPFLAGS=-I$custom_prefix/include" ;;
+  configure-cflags) CONFIGURE_OPTS="CFLAGS=-I$custom_prefix/include" ;;
   package-configure) PYTHON_CONFIGURE_OPTS="CPPFLAGS=-I$custom_prefix/include" ;;
   configure-array) package_option python configure "CPPFLAGS=-I$custom_prefix/include -DOTHER" ;;
   make-array) package_option python make "CPPFLAGS=-I$custom_prefix/include" ;;
@@ -1117,13 +1120,28 @@ DEF
   assert_success
 }
 
+@test "custom dependency headers are found in global CFLAGS" {
+  assert_custom_header_flags global-cflags
+  assert_success
+}
+
 @test "custom dependency headers are found in package CPPFLAGS" {
   assert_custom_header_flags package
   assert_success
 }
 
+@test "custom dependency headers are found in package CFLAGS" {
+  assert_custom_header_flags package-cflags
+  assert_success
+}
+
 @test "custom dependency headers are found in global configure options" {
   assert_custom_header_flags configure
+  assert_success
+}
+
+@test "custom dependency headers are found in global configure CFLAGS options" {
+  assert_custom_header_flags configure-cflags
   assert_success
 }
 
