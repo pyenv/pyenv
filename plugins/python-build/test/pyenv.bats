@@ -31,6 +31,16 @@ stub_python_build() {
   unstub python-build
 }
 
+@test "install --strict forwards flag to python-build" {
+  stub_python_build_lib
+  stub_python_build
+
+  run pyenv-install --strict 3.10.0
+  assert_success "python-build --strict 3.10.0 ${PYENV_ROOT}/versions/3.10.0"
+
+  unstub python-build
+}
+
 @test "install a single version under an alias" {
   stub_python_build_lib
   stub_python_build
@@ -388,6 +398,7 @@ OUT
 --verbose
 --version
 --debug
+--strict
 ${PYENV_ROOT}/plugins/bar/share/python-build
 ${PYENV_ROOT}/plugins/foo/share/python-build
 OUT
