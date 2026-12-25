@@ -57,6 +57,45 @@ OUT
   unstub pyenv-latest
 }
 
+@test "install rejects invalid aliases" {
+  local invalid
+  for invalid in "" "." ".." "../escaped" "foo/bar"; do
+    stub_python_build_lib
+    run pyenv-install "3.4.2:${invalid}"
+    assert_failure "pyenv: invalid version alias \`${invalid}'"
+    unstub python-build
+  done
+}
+
+@test "install preserves a definition file path containing a colon" {
+  stub_python_build_lib
+  stub_python_build
+
+  local def_dir="${BATS_TEST_TMPDIR}/dir:with:colon"
+  mkdir -p "$def_dir"
+  touch "${def_dir}/custom-py"
+
+  run pyenv-install "${def_dir}/custom-py"
+  assert_success "python-build ${def_dir}/custom-py ${PYENV_ROOT}/versions/custom-py"
+
+  unstub python-build
+  unstub pyenv-latest
+}
+
+@test "install still splits alias when a directory has the same name" {
+  stub_python_build_lib
+  stub_python_build
+
+  mkdir -p "${BATS_TEST_TMPDIR}/3.4.2:myalias"
+  pushd "$BATS_TEST_TMPDIR" >/dev/null
+  run pyenv-install "3.4.2:myalias"
+  popd >/dev/null
+  assert_success "python-build 3.4.2 ${PYENV_ROOT}/versions/myalias"
+
+  unstub python-build
+  unstub pyenv-latest
+}
+
 @test "install multiple versions" {
   stub_python_build_lib
   stub_python_build
