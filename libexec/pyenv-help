@@ -98,9 +98,19 @@ documentation_for() {
 }
 
 print_summary() {
-  local command="$1"
-  local summary="" usage="" help=""
-  eval "$(documentation_for "$command")"
+  local command="$1" filename line summary=""
+  filename="$(command_path "$command")"
+  [ -n "$filename" ] || return 0
+
+  # The command list only needs the last Summary: in the initial comment
+  # block. Avoid running the full documentation pipeline for each command.
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      '# Summary:'*) summary="${line:11}" ;; # skip "# Summary: "
+      '#'*) ;;
+      *) break ;;
+    esac
+  done < "$filename" || return 0 # an unreadable plugin must not stop the list
 
   if [ -n "$summary" ]; then
     printf "   %-9s   %s\n" "$command" "$summary"
