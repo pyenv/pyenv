@@ -27,3 +27,21 @@ optional arguments:
   -d, --dry-run  Do not write scripts, just report them to stdout
   -v, --verbose  Increase verbosity of logging
 ```
+
+## add_graalpy.py
+
+Run `python add_graalpy.py --dry-run` to preview missing GraalPy definitions.
+Omit `--dry-run` to write them and print the new definition names, one per line.
+Existing definitions are left untouched.
+
+The script reads the [Oracle GraalPy releases](https://github.com/oracle/graalpython/releases)
+and their published SHA-256 digests. It handles stable native releases starting at
+25.0.3. The archive name determines the version to install, which can differ from
+the release tag. A release without Community archives only gets an Oracle definition.
+
+Each build needs Linux x86-64, Linux AArch64 and macOS AArch64 archives.
+The script also includes macOS x86-64 if published. An incomplete build or a missing
+digest stops generation before any files are written.
+
+Exit codes are 0 for new definitions, 1 if up to date and 2 on error.
+Run the offline tests with `python -m unittest test_add_graalpy` from this directory.
