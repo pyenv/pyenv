@@ -38,20 +38,82 @@ fi
 
 versions=("$@")
 
+# True when `rm -rf "$PYENV_ROOT/versions/$1"` stays inside the versions
+# directory. `pyenv versions` prints virtualenvs as <version>/envs/<name>, so
+# the whole relative name has to be kept. Taking only the last component
+# deletes a different version that happens to share that basename, and a
+# trailing slash or `..` used to select the versions directory itself.
+# Absolute names and empty, `.' or `..' components are refused. So is a name
+# whose existing ancestor is a symlink to somewhere outside versions/: `rm`
+# would follow that symlink. A final symlink is allowed, because `rm -rf`
+# removes the link rather than the directory it points at.
+version_name_is_safe() {
+  local version="$1"
+  [ -n "$version" ] || return 1
+  # A trailing slash is its own empty component. Unquoted expansion drops
+  # trailing IFS fields, so it has to be rejected before the split.
+  case "$version" in
+    /* | */) return 1 ;;
+  esac
+
+  (
+    IFS=/
+    set -f
+    for part in $version; do
+      case "$part" in
+        "" | . | ..) exit 1 ;;
+      esac
+    done
+  ) || return 1
+
+  local root="${PYENV_ROOT}/versions"
+  [ -d "$root" ] || return 0
+
+  local root_real prefix ancestor real parent_real
+  root_real="$(cd "$root" && pwd -P)" || return 1
+  prefix="${root}/${version}"
+
+  if [ -L "$prefix" ]; then
+    parent_real="$(cd "${prefix%/*}" && pwd -P)" || return 1
+    if [ "$parent_real" = "$root_real" ] || [ "${parent_real#"$root_real"/}" != "$parent_real" ]; then
+      return 0
+    fi
+    return 1
+  fi
+
+  if [ -d "$prefix" ]; then
+    real="$(cd "$prefix" && pwd -P)" || return 1
+    if [ "${real#"$root_real"/}" != "$real" ]; then
+      return 0
+    fi
+    return 1
+  fi
+
+  ancestor="$prefix"
+  while [ ! -e "$ancestor" ] && [ ! -L "$ancestor" ]; do
+    [ "$ancestor" = "$root" ] && return 0
+    ancestor="${ancestor%/*}"
+  done
+  if [ -L "$ancestor" ] || [ -d "$ancestor" ]; then
+    real="$(cd "$ancestor" && pwd -P)" || return 1
+    if [ "$real" = "$root_real" ] || [ "${real#"$root_real"/}" != "$real" ]; then
+      return 0
+    fi
+    return 1
+  fi
+  return 0
+}
+
 for version in "${versions[@]}"; do
   case "$version" in
   "" | -* )
     usage 1 >&2
     ;;
   esac
-  # The version name is the part after the last slash. If that is empty, `.' or `..',
-  # the path to remove would be the `versions' directory itself or its parent.
-  case "${version##*/}" in
-  "" | . | .. )
+  if ! version_name_is_safe "$version"; then
     echo "pyenv: invalid version name \`$version'" >&2
     exit 1
-    ;;
-  esac
+  fi
 done
 
 declare -a before_hooks after_hooks
@@ -90,7 +152,7 @@ suggest-installed-versions() {
 uninstall-python() {
   local DEFINITION="$1"
 
-  local VERSION_NAME="${DEFINITION##*/}"
+  local VERSION_NAME="$DEFINITION"
   local PREFIX="${PYENV_ROOT}/versions/${VERSION_NAME}"
 
   if [ -z "$FORCE" ]; then

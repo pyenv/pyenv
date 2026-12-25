@@ -474,6 +474,42 @@ OUT
   assert [ -d "${PYENV_ROOT}/versions/3.10.3" ]
 }
 
+@test "pyenv-uninstall removes a nested version and keeps a same-named top-level version" {
+  mkdir -p "${PYENV_ROOT}/versions/foo/bin"
+  echo keep > "${PYENV_ROOT}/versions/foo/bin/marker"
+  mkdir -p "${PYENV_ROOT}/versions/3.11.0/envs/foo/bin"
+  echo env > "${PYENV_ROOT}/versions/3.11.0/envs/foo/bin/marker"
+
+  run pyenv-uninstall -f 3.11.0/envs/foo
+
+  assert_success "pyenv: 3.11.0/envs/foo uninstalled"
+  refute [ -e "${PYENV_ROOT}/versions/3.11.0/envs/foo" ]
+  assert [ -f "${PYENV_ROOT}/versions/foo/bin/marker" ]
+  assert_equal "keep" "$(cat "${PYENV_ROOT}/versions/foo/bin/marker")"
+}
+
+@test "pyenv-uninstall does not report a nested name as its last component" {
+  mkdir -p "${PYENV_ROOT}/versions/foo"
+
+  run pyenv-uninstall 3.11.0/envs/foo
+
+  assert_failure "pyenv: version \`3.11.0/envs/foo' not installed"
+  assert [ -d "${PYENV_ROOT}/versions/foo" ]
+}
+
+@test "pyenv-uninstall refuses a nested name that leaves versions through a symlink" {
+  mkdir -p "${BATS_TEST_TMPDIR}/outside/victim"
+  echo secret > "${BATS_TEST_TMPDIR}/outside/victim/file"
+  mkdir -p "${PYENV_ROOT}/versions"
+  ln -s "${BATS_TEST_TMPDIR}/outside" "${PYENV_ROOT}/versions/escape"
+
+  run pyenv-uninstall -f escape/victim
+
+  assert_failure "pyenv: invalid version name \`escape/victim'"
+  assert [ -f "${BATS_TEST_TMPDIR}/outside/victim/file" ]
+  assert [ -L "${PYENV_ROOT}/versions/escape" ]
+}
+
 @test "show help for pyenv-uninstall" {
   stub pyenv-help 'uninstall : true'
 
