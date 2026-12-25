@@ -578,12 +578,10 @@ fetch_tarball() {
   if [ "$package_url" != "${package_url/\#}" ]; then
     checksum="${package_url#*#}"
     package_url="${package_url%%#*}"
+  fi
 
-    if [ -n "$PYTHON_BUILD_MIRROR_URL" ]; then
-      if [[ -z "$PYTHON_BUILD_DEFAULT_MIRROR" || $package_url != */www.python.org/* ]]; then
-        mirror_url="${PYTHON_BUILD_MIRROR_URL}/$checksum"
-      fi
-    fi
+  if [[ -z "$PYTHON_BUILD_DEFAULT_MIRROR" || $package_url != */www.python.org/* ]]; then
+    get_mirror_url mirror_url "$package_url" "$checksum"
   fi
 
   local tar_args="xzf"
@@ -695,6 +693,39 @@ download_tarball() {
       ln -s "$cached_package_filename" "$package_filename"
     } >&4 2>&1 || return 1
   fi
+}
+
+# Store the mirror URL for a package into the variable named <var>, empty if none.
+# PYTHON_BUILD_MIRROR_URL is a whitespace-separated list of entries, the first
+# one that applies wins (#3348):
+# * <prefix>|<replacement>: a mirror with the original site's structure;
+#   applies to URLs starting with <prefix>, which is replaced with <replacement>
+# * a mirror root with packages named by their checksums;
+#   applies to packages that have a checksum
+get_mirror_url() {
+  local var="$1"
+  local package_url="$2"
+  local checksum="$3"
+  local entries entry prefix
+
+  printf -v "$var" '%s' ""
+  [ -n "$PYTHON_BUILD_MIRROR_URL" ] || return 0
+
+  IFS=$' \t\n' read -r -d '' -a entries <<<"$PYTHON_BUILD_MIRROR_URL" || true
+  for entry in ${entries[@]+"${entries[@]}"}; do
+    if [[ $entry == *"|"* ]]; then
+      prefix="${entry%%|*}"
+      if [[ -n $prefix && $package_url == "$prefix"* ]]; then
+        printf -v "$var" '%s' "${entry#*|}${package_url:${#prefix}}"
+        return 0
+      fi
+    # Without pairs, the SHA2 support check is done at startup unless SKIP_CHECKSUM is set
+    elif [ -n "$checksum" ] &&
+      { [ -n "$PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM" ] || has_checksum_support compute_sha2; }; then
+      printf -v "$var" '%s' "${entry%/}/$checksum"
+      return 0
+    fi
+  done
 }
 
 # Download a package from the mirror, falling back to its original URL.
@@ -849,11 +880,9 @@ fetch_jar() {
   if [ "$package_url" != "${package_url/\#}" ]; then
     checksum="${package_url#*#}"
     package_url="${package_url%%#*}"
-
-    if [ -n "$PYTHON_BUILD_MIRROR_URL" ]; then
-      mirror_url="${PYTHON_BUILD_MIRROR_URL}/$checksum"
-    fi
   fi
+
+  get_mirror_url mirror_url "$package_url" "$checksum"
 
   local package_filename="${package_name}.jar"
 
@@ -883,11 +912,9 @@ fetch_zip() {
   if [ "$package_url" != "${package_url/\#}" ]; then
     checksum="${package_url#*#}"
     package_url="${package_url%%#*}"
-
-    if [ -n "$PYTHON_BUILD_MIRROR_URL" ]; then
-      mirror_url="${PYTHON_BUILD_MIRROR_URL}/$checksum"
-    fi
   fi
+
+  get_mirror_url mirror_url "$package_url" "$checksum"
 
   local package_filename="${package_name}.zip"
 
@@ -915,11 +942,9 @@ fetch_script() {
   if [ "$package_url" != "${package_url/\#}" ]; then
     checksum="${package_url#*#}"
     package_url="${package_url%%#*}"
-
-    if [ -n "$PYTHON_BUILD_MIRROR_URL" ]; then
-      mirror_url="${PYTHON_BUILD_MIRROR_URL}/$checksum"
-    fi
   fi
+
+  get_mirror_url mirror_url "$package_url" "$checksum"
 
   local package_filename="${package_name}.sh" # TODO: extract suffix from ${package_url}
 
@@ -3183,6 +3208,13 @@ fi
 if [ -z "$PYTHON_BUILD_MIRROR_URL" ]; then
   PYTHON_BUILD_MIRROR_URL="https://pyenv.github.io/pythons"
   PYTHON_BUILD_DEFAULT_MIRROR=1
+elif [[ $PYTHON_BUILD_MIRROR_URL == *"|"* ]]; then
+  # <prefix>|<replacement> pairs are used as is (#3348)
+  PYTHON_BUILD_DEFAULT_MIRROR=
+  if [ -n "$PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM" ]; then
+    echo "python-build: warning: PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM has no effect with <prefix>|<replacement> pairs in PYTHON_BUILD_MIRROR_URL" >&2
+    unset PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM
+  fi
 else
   PYTHON_BUILD_MIRROR_URL="${PYTHON_BUILD_MIRROR_URL%/}"
   PYTHON_BUILD_DEFAULT_MIRROR=
@@ -3201,7 +3233,9 @@ if [ -n "$PYTHON_BUILD_MIRROR_NO_FALLBACK" ]; then
   fi
 fi
 
-if ! has_checksum_support compute_sha2 && ! [ -n "$PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM" ] ; then
+# The check must run here, before the ERR trap is set, so that later calls only read the cached result.
+# Pairs don't need checksums; get_mirror_url skips the entries that do.
+if ! has_checksum_support compute_sha2 && [[ $PYTHON_BUILD_MIRROR_URL != *"|"* ]] && ! [ -n "$PYTHON_BUILD_MIRROR_URL_SKIP_CHECKSUM" ] ; then
   unset PYTHON_BUILD_MIRROR_URL
 fi
 
