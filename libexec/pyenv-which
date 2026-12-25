@@ -6,8 +6,8 @@
 #
 # Displays the full path to the executable that pyenv will invoke when
 # you run the given command.
-# Use --nosystem argument in case when you don't need to search command in the
-# system environment.
+# Use --nosystem to skip the fallback to the system PATH. If system is
+# one of the selected versions, it is still searched in order.
 # Internal switch --skip-advice used to skip printing an error message on a
 # failed search.
 # Internal envvar _PYENV_CACHED_VERSION_NAME is used if PYENV_VERSION is not set
@@ -77,7 +77,8 @@ unset _PYENV_CACHED_VERSION_NAME
 nonexistent_versions=()
 PYENV_COMMAND_PATH=
 
-for version in ${versions[@]+"${versions[@]}"} "$system"; do
+# An empty argument would make pyenv-prefix resolve the selected versions again.
+for version in ${versions[@]+"${versions[@]}"} ${system:+"$system"}; do
   version_path=
   if [ "$version" = "system" ]; then
     PROGRAM="$(echo "$PYENV_COMMAND" | tr a-z- A-Z_ | sed 's/[^A-Z0-9_]/_/g')"
@@ -112,7 +113,7 @@ IFS="$OLDIFS"
 # If the search failed, it may not make much sense (it's the last version tried)
 # but hook may expect it anyway.
 # XXX: pass '' if the search failed?
-if [[ -n ${scripts[0]:-} && -n $version_path ]]; then
+if [[ -n ${scripts[0]:-} && -n ${version_path:-} ]]; then
   version="$(basename "$version_path")"
 fi
 unset version_path

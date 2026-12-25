@@ -42,6 +42,51 @@ SH
   assert_success "${PYENV_TEST_DIR}/bin/kill-all-humans"
 }
 
+@test "--nosystem skips the implicit system fallback" {
+  bats_require_minimum_version 1.5.0
+  create_path_executable "demo"
+  create_alt_executable_in_version "3.4.2" "other"
+
+  PYENV_VERSION=3.4 run pyenv-which demo
+  assert_success "${PYENV_TEST_DIR}/bin/demo"
+
+  PYENV_VERSION=3.4 run -127 pyenv-which demo --nosystem
+  assert_failure "pyenv: demo: command not found"
+}
+
+@test "--nosystem keeps system in the selected search order" {
+  create_path_executable "demo"
+  create_alt_executable_in_version "3.4.2" "demo"
+
+  PYENV_VERSION=system:3.4 run pyenv-which demo --nosystem
+  assert_success "${PYENV_TEST_DIR}/bin/demo"
+
+  PYENV_VERSION=3.4:system run pyenv-which demo --nosystem
+  assert_success "${PYENV_ROOT}/versions/3.4.2/bin/demo"
+}
+
+@test "--nosystem reports only the missing version" {
+  bats_require_minimum_version 1.5.0
+  create_path_executable "demo"
+
+  PYENV_VERSION=3.4 run -127 pyenv-which demo --nosystem --skip-advice
+  assert_failure <<OUT
+pyenv: version \`3.4' is not installed (set by PYENV_VERSION environment variable)
+pyenv: demo: command not found
+OUT
+}
+
+@test "--nosystem preserves the last managed prefix for which hooks" {
+  create_alt_executable_in_version "3.4.2" "other"
+  create_hook which prefix.bash <<'SH'
+echo "$version"
+exit
+SH
+
+  PYENV_VERSION=3.4 run pyenv-which demo --nosystem
+  assert_success "3.4.2"
+}
+
 @test "searches PATH for system version (shims prepended)" {
   create_path_executable "kill-all-humans"
   create_executable "${PYENV_ROOT}/shims" "kill-all-humans"
