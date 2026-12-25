@@ -632,12 +632,14 @@ EOS
   ksh | ksh93 | mksh )
     echo \
 'function pyenv {
-  typeset command=${1:-}'
+  typeset command=${1:-}
+  typeset pyenv_status=0'
     ;;
   * )
     echo \
 'pyenv() {
-  local command=${1:-}'
+  local command=${1:-}
+  local pyenv_status=0'
     ;;
   esac
 
@@ -648,6 +650,20 @@ EOS
   case "$command" in
   '"${commands[*]:-/}"')
     eval "$(pyenv "sh-$command" "$@")"
+    ;;
+  --debug)
+    command pyenv "$command" "$@" || pyenv_status=$?
+    case "${1:-}" in
+    install|uninstall)
+      hash -r 2>/dev/null || true
+      ;;
+    esac
+    return "$pyenv_status"
+    ;;
+  install|uninstall)
+    command pyenv "$command" "$@" || pyenv_status=$?
+    hash -r 2>/dev/null || true
+    return "$pyenv_status"
     ;;
   *)
     command pyenv "$command" "$@"
