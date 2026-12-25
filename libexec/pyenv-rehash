@@ -179,7 +179,7 @@ else # Same for bash < 4.
     registered_shims=()
 
     register_shim() {
-      local IFS=/
+      local IFS=/ LC_ALL=C
       if [[ "/${registered_shims[*]-}/" != *"/$1/"* ]]; then
         install_shims "$1"
         registered_shims+=("$1")
@@ -195,7 +195,7 @@ else # Same for bash < 4.
     }
 
     remove_stale_shims() {
-      local shim IFS=/
+      local shim IFS=/ LC_ALL=C
       local names="/${registered_shims[*]-}/"
       for shim in "$SHIM_PATH"/*; do
         if [[ "$names" != *"/${shim##*/}/"* ]]; then
