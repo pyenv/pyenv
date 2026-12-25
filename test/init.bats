@@ -558,3 +558,10 @@ echo
   refute_line '  switch "$command"'
   refute_line '  case "$command" in'
 }
+
+@test "init --path preserves literal glob characters in PATH" {
+  mkdir -p "$PYENV_TEST_DIR/tools[1]" "$PYENV_TEST_DIR/tools1"
+  PATH="$PYENV_TEST_DIR/tools[1]:$PYENV_TEST_DIR/tools1:$PATH" SHELL=/bin/bash run bash -c 'eval "$(pyenv-init --path --no-rehash bash)"; printf "%s\n" "$PATH" | cut -d: -f2'
+  assert_success
+  assert_output "$PYENV_TEST_DIR/tools[1]"
+}
