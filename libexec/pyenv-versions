@@ -95,6 +95,7 @@ if ! enable -f "${BASH_SOURCE%/*}"/pyenv-realpath.dylib realpath 2>/dev/null; th
     while [ -n "$path" ]; do
       name="${path##*/}"
       [ "$name" = "$path" ] || cd "${path%/*}"
+      [ -L "$name" ] || break
       path="$(resolve_link "$name" || true)"
     done
 

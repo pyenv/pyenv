@@ -47,6 +47,7 @@ else
         cd "$cd_path"
       fi
       name="${path##*/}"
+      [ -L "$name" ] || break
       path="$(resolve_link "$name" || true)"
     done
 
