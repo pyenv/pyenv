@@ -81,6 +81,10 @@ if [ ! -d "${prefix}/bin" ]; then
   echo "pyenv-binary: version \`${version}' is not installed" >&2
   exit 1
 fi
+if [ -L "$prefix" ]; then
+  # Follow the version link without dereferencing links inside the archive.
+  prefix="$(cd "$prefix" && pwd -P)"
+fi
 
 eval "$(python-build --lib)"
 detect_platform
