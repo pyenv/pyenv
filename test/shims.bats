@@ -28,6 +28,18 @@ load test_helper
   assert_line "python"
 }
 
+@test "shims --short prints names that look like echo options" {
+  mkdir -p "${PYENV_ROOT}/shims"
+  touch "${PYENV_ROOT}/shims/"{-n,-e,-En,python}
+  LC_ALL=C run pyenv-shims --short
+  assert_success <<OUT
+-En
+-e
+-n
+python
+OUT
+}
+
 @test "shims linked from elsewhere are chained, other programs at the same paths are unaffected (integration)" {
   bats_require_minimum_version 1.5.0
   progname=shimmed_program
