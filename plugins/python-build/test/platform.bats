@@ -125,3 +125,13 @@ linux 99.99-whatever
   unstub uname
   unstub sw_vers
 }
+
+@test "PyPy recognizes Linux s390x" {
+  run_inline_definition <<'DEF'
+_PYTHON_BUILD_CACHE_UNAME_S=Linux
+uname() { [ "$1" = -m ] && echo s390x; }
+pypy_architecture
+DEF
+
+  assert_success "s390x"
+}
