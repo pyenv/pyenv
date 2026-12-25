@@ -73,6 +73,41 @@ OUT
   unstub pyenv-latest
 }
 
+@test "install multiple versions, each with its own bootstrap version" {
+  stub_python_build_lib
+  stub_python_build 'echo "$PYENV_VERSION" "$@"'
+  stub_python_build 'echo "$PYENV_VERSION" "$@"'
+  stub pyenv-whence 'python3.4.1 : echo 3.4.1-boot' 'python3.5.1 : echo 3.5.1-boot'
+
+  run pyenv-install 3.4.1 3.5.1
+  assert_success
+  assert_output <<OUT
+3.4.1-boot 3.4.1 ${PYENV_ROOT}/versions/3.4.1
+3.5.1-boot 3.5.1 ${PYENV_ROOT}/versions/3.5.1
+OUT
+
+  unstub python-build
+  unstub pyenv-latest
+  unstub pyenv-whence
+}
+
+@test "install multiple versions, with an explicit bootstrap version" {
+  export PYENV_BOOTSTRAP_VERSION=shared-boot
+  stub_python_build_lib
+  stub_python_build 'echo "$PYENV_VERSION" "$@"'
+  stub_python_build 'echo "$PYENV_VERSION" "$@"'
+
+  run pyenv-install 3.4.1 3.5.1
+  assert_success
+  assert_output <<OUT
+shared-boot 3.4.1 ${PYENV_ROOT}/versions/3.4.1
+shared-boot 3.5.1 ${PYENV_ROOT}/versions/3.5.1
+OUT
+
+  unstub python-build
+  unstub pyenv-latest
+}
+
 @test "install multiple versions, some fail" {
   stub_python_build_lib
   stub_python_build 'echo "fail: python-build" "$@"; false'
