@@ -622,6 +622,8 @@ fetch_tarball() {
       else
         true
       fi
+    else
+      return 1
     fi
   } >&4 2>&1
 }
@@ -870,6 +872,8 @@ fetch_jar() {
       else
         true
       fi
+    else
+      return 1
     fi
   } >&4 2>&1
 }
@@ -902,6 +906,8 @@ fetch_zip() {
       else
         true
       fi
+    else
+      return 1
     fi
   } >&4 2>&1
 }
