@@ -215,11 +215,14 @@ SH
 }
 
 @test "preserves sourceable shims from the built-in rehash hook" {
-  export PYENV_HOOK_PATH="${_PYENV_INSTALL_PREFIX}/pyenv.d"
+  create_hook rehash noclobber.bash <<'SH'
+set -C
+SH
+  export PYENV_HOOK_PATH="${PYENV_HOOK_PATH}:${_PYENV_INSTALL_PREFIX}/pyenv.d"
   export PYENV_VERSION=3.4
   create_alt_executable_in_version "3.4" "aaa"
   create_alt_executable_in_version "3.4" "activate" <<'SH'
-export PYENV_ACTIVATED=yes
+export PYENV_ACTIVATED="$1"
 SH
   create_alt_executable_in_version "3.4" "activate.fish"
   create_alt_executable_in_version "3.4" "gettext.sh"
@@ -227,11 +230,12 @@ SH
   pyenv-rehash
   run pyenv-rehash
   assert_success ""
+  assert [ -x "${PYENV_ROOT}/shims/activate" ]
   assert cmp "${PYENV_ROOT}/shims/activate" "${PYENV_ROOT}/shims/activate.fish"
   assert cmp "${PYENV_ROOT}/shims/activate" "${PYENV_ROOT}/shims/gettext.sh"
 
-  run bash -c '. "$PYENV_ROOT/shims/activate"; echo "$PYENV_ACTIVATED"'
-  assert_success "yes"
+  run bash -c '. "$PYENV_ROOT/shims/activate" "two words"; echo "$PYENV_ACTIVATED"'
+  assert_success "two words"
 }
 
 @test "does not overwrite hook customizations when a shim is registered again" {
