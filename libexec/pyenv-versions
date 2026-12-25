@@ -135,6 +135,8 @@ else
 fi
 
 num_versions=0
+# All active versions share one origin. Resolve it only on the first match.
+unset version_origin
 
 exists() {
   local car="$1"
@@ -163,9 +165,9 @@ print_version() {
     version_repr="$version"
   fi
   if ((${BASH_VERSINFO[0]} > 3)) && [[ -n ${current_versions["$1"]:-} ]]; then
-    echo "${hit_prefix}${version_repr} (set by $(pyenv-version-origin))"
+    echo "${hit_prefix}${version_repr} (set by ${version_origin=$(pyenv-version-origin)})"
   elif (( ${BASH_VERSINFO[0]} <= 3 )) && exists "$1" "${current_versions[@]+"${current_versions[@]}"}"; then
-    echo "${hit_prefix}${version_repr} (set by $(pyenv-version-origin))"
+    echo "${hit_prefix}${version_repr} (set by ${version_origin=$(pyenv-version-origin)})"
   else
     echo "${miss_prefix}${version_repr}"
   fi
