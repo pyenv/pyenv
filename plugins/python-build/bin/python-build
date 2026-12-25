@@ -1592,6 +1592,29 @@ pypy_architecture() {
   esac
 }
 
+# The definition provides the checksums and the minimum macOS version for Intel.
+install_pypy_binary() {
+  local base="$1" ext="$2" min_osx="$3"
+  shift 3
+  local arch tag hash
+  arch="$(pypy_architecture || uname -sm)"
+  case "$arch" in
+    linux-aarch64 ) tag=aarch64; hash="$aarch64_hash" ;;
+    linux ) tag=linux32; hash="$linux32_hash" ;;
+    linux64 ) tag=linux64; hash="$linux64_hash" ;;
+    osarm64 ) tag=macos_arm64; hash="$osarm64_hash" ;;
+    osx64 )
+      require_osx_version "$min_osx" || pypy_binary_unavailable "$arch, OS X < $min_osx" "${DEFINITION_PATH##*/}-src"
+      tag=macos_x86_64
+      hash="$osx64_hash"
+      ;;
+    * ) pypy_binary_unavailable "$arch" "${DEFINITION_PATH##*/}-src" ;;
+  esac
+
+  local package="${base}-${tag}"
+  install_package "$package" "https://downloads.python.org/pypy/${package}.${ext}#${hash}" pypy "$@"
+}
+
 pypy_binary_unavailable() {
   local archmsg="$1"
   local source_version="$2"
