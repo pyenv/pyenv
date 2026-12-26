@@ -59,7 +59,12 @@ if [[ -n "$executables" ]]; then
       # Keep the root out of every expanded path. Only the producer changes
       # directories, so relative PATH entries still work for sort and tr.
       CDPATH= cd -P -- "$versions_dir" || exit 1
-      files=(*/bin/* */envs/*/bin/*)
+      files=(*/bin/*)
+      for env_path in */envs/*; do
+        # A short-name link may have already supplied these entries.
+        [[ "${env_path##*/}/bin" -ef "$env_path/bin" ]] && continue
+        files+=("$env_path"/bin/*)
+      done
       # Deduplicate byte for byte. Only NUL and / cannot occur in a
       # basename, and command substitution cannot carry NUL.
       if (( ${#files[@]} )); then

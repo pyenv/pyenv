@@ -252,6 +252,21 @@ SH
   assert_success ""
 }
 
+@test "--executables skips a linked bin but keeps a different env with the same name" {
+  create_alt_executable_in_version "3.11/envs/shared env" first
+  create_alt_executable_in_version "3.12/envs/shared env" second
+  create_alias "shared env" "${PYENV_ROOT}/versions/3.11/envs/shared env"
+
+  # Keep duplicate names visible so the final sort cannot hide a second scan.
+  export REAL_SORT="$(type -P sort)"
+  create_stub sort <<'SH'
+exec "$REAL_SORT" -z
+SH
+
+  run pyenv-versions --executables
+  assert_success "first/second/"
+}
+
 @test "--known is an alias to pyenv-install --list" {
   create_version "3.3.3"
   create_stub pyenv-install 'echo "pyenv-install $*"'
