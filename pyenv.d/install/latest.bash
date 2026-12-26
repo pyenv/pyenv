@@ -8,7 +8,7 @@ pyenv_install_resolve_latest() {
   if [[ "${DEFINITION}" != "${DEFINITION_PREFIX}" ]]; then
     DEFINITION_CANDIDATES=(\
       $(python-build --definitions | \
-        grep -F "${DEFINITION_PREFIX}" | \
+        grep -E "^${DEFINITION_PREFIX//./[.]}([.-]|\$)" | \
         grep "^${DEFINITION_TYPE}" | \
         sed -E -e '/-dev$/d' -e '/-src$/d' -e '/(a|b|rc)[0-9]+$/d' -e '/[0-9]+t$/d' | \
         sort -t. -k1,1r -k 2,2nr -k 3,3nr \
