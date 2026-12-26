@@ -182,7 +182,7 @@ fi
 
 shopt -s dotglob nullglob
 versions_dir_entries=("$versions_dir"/*)
-if sort --version-sort </dev/null >/dev/null 2>&1; then
+if (( ${#versions_dir_entries[@]} > 1 )) && sort --version-sort </dev/null >/dev/null 2>&1; then
     # system sort supports version sorting
     OLDIFS="$IFS"
     # VAR=() of unquoted value does glob expansion (against the current dir's contents) after IFS-splitting
