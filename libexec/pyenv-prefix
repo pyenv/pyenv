@@ -45,7 +45,16 @@ OLDIFS="$IFS"
         exit 1
       fi
     else
-      version="$(pyenv-latest -f "$version")"
+      # As in version-name, prefer an exact match before resolving a prefix.
+      name="${version#python-}"
+      if [[ $version == python-?* && -d ${PYENV_ROOT}/versions/$name ]]; then
+        version="$name"
+      elif [[ $version == python-?* && ! -d ${PYENV_ROOT}/versions/$version ]] &&
+          resolved="$(pyenv-latest -b "$name")"; then
+        version="$resolved"
+      else
+        version="$(pyenv-latest -f "$version")"
+      fi
       PYENV_PREFIX_PATH="${PYENV_ROOT}/versions/${version}"
     fi
     if [ -d "$PYENV_PREFIX_PATH" ]; then

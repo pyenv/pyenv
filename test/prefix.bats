@@ -2,6 +2,28 @@
 
 load test_helper
 
+@test "prefix resolves python- names in arguments and the environment" {
+  mkdir -p "$PYENV_ROOT/versions/3.12.6" "$PYENV_ROOT/versions/3.11.9"
+
+  run pyenv-prefix python-3.12.6
+  assert_success "$PYENV_ROOT/versions/3.12.6"
+
+  PYENV_VERSION=python-3.12:3.11 run pyenv-prefix
+  assert_success "$PYENV_ROOT/versions/3.12.6:$PYENV_ROOT/versions/3.11.9"
+}
+
+@test "prefix prefers an exact python- name to a partial match" {
+  mkdir -p "$PYENV_ROOT/versions/python-3.12" "$PYENV_ROOT/versions/3.12.6"
+  run pyenv-prefix python-3.12
+  assert_success "$PYENV_ROOT/versions/python-3.12"
+}
+
+@test "prefix falls back to versions installed with a literal python- prefix" {
+  mkdir -p "$PYENV_ROOT/versions/python-3.12.6"
+  run pyenv-prefix python-3.12
+  assert_success "$PYENV_ROOT/versions/python-3.12.6"
+}
+
 @test "prefix" {
   mkdir -p "${PYENV_TEST_DIR}/myproject"
   cd "${PYENV_TEST_DIR}/myproject"
