@@ -89,7 +89,7 @@ for version in ${versions[@]+"${versions[@]}"} "$system"; do
     SEARCH_PATH="$(remove_from_path "${PYENV_ROOT}/shims${custom_shims}")"
     PYENV_COMMAND_PATH="$(PATH="$SEARCH_PATH" command -v "$PYENV_COMMAND" || true)"
   else
-    if [[ -n $version && -d ${PYENV_ROOT}/versions/${version} ]]; then
+    if [[ -n $version && $version != python-?* && -d ${PYENV_ROOT}/versions/${version} ]]; then
       # An installed version: this is what pyenv-prefix would print
       version_path="${PYENV_ROOT}/versions/${version}"
     else
