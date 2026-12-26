@@ -28,6 +28,16 @@ load test_helper
   assert_success "$PYENV_ROOT/versions/python-3.12.6/envs/app"
 }
 
+@test "prefix accepts an installed name starting with a dash without passing it as an option" {
+  mkdir -p "$PYENV_ROOT/versions/-3.12"
+
+  run pyenv-prefix python--3.12
+  assert_success "$PYENV_ROOT/versions/-3.12"
+
+  run pyenv-prefix python--f
+  assert_failure "pyenv: version \`python--f' not installed"
+}
+
 @test "prefix prefers an exact python- name to a partial match" {
   mkdir -p "$PYENV_ROOT/versions/python-3.12" "$PYENV_ROOT/versions/3.12.6"
   run pyenv-prefix python-3.12
