@@ -244,10 +244,15 @@ SH
   assert_success "python/"
 }
 
-@test "--executables does not start sort when versions is empty" {
+@test "--executables does not start sort without version directories" {
   mkdir -p "$PYENV_ROOT/versions"
   create_stub sort 'exit 1'
 
+  run pyenv-versions --executables
+  assert_success ""
+
+  touch "$PYENV_ROOT/versions/.gitkeep"
+  create_alias "missing" "no-such-version"
   run pyenv-versions --executables
   assert_success ""
 }

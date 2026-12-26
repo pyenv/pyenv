@@ -53,8 +53,8 @@ if [[ -n "$executables" ]]; then
   LC_COLLATE=C
   shopt -s dotglob nullglob
   # Avoid starting a pipeline when no versions have been installed.
-  entries=("$versions_dir"/*)
-  if (( ${#entries[@]} )) && [[ -x "$versions_dir" ]]; then
+  version_dirs=("$versions_dir"/*/)
+  if (( ${#version_dirs[@]} )) && [[ -x "$versions_dir" ]]; then
     {
       # Keep the root out of every expanded path. Only the producer changes
       # directories, so relative PATH entries still work for sort and tr.
