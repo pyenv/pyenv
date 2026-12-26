@@ -227,6 +227,31 @@ OUT
   assert_success "moopython/python/python1/python_bar/python_foo/"
 }
 
+@test "--executables ignores CDPATH and leaves sort in the caller's directory" {
+  create_alt_executable_in_version "3.12" python
+  create_executable "$PWD/decoy/root/versions/3.12/bin" unexpected
+  export REAL_SORT="$(type -P sort)"
+  create_stub sort 'exit 1'
+  create_executable "$PWD/tools" sort <<'SH'
+[ "$PWD" = "$PYENV_TEST_DIR" ] || exit 1
+exec "$REAL_SORT" "$@"
+SH
+  export PATH="tools:$PATH"
+  export PYENV_ROOT=root
+  export CDPATH="$PWD/decoy"
+
+  run pyenv-versions --executables
+  assert_success "python/"
+}
+
+@test "--executables does not start sort when versions is empty" {
+  mkdir -p "$PYENV_ROOT/versions"
+  create_stub sort 'exit 1'
+
+  run pyenv-versions --executables
+  assert_success ""
+}
+
 @test "--known is an alias to pyenv-install --list" {
   create_version "3.3.3"
   create_stub pyenv-install 'echo "pyenv-install $*"'

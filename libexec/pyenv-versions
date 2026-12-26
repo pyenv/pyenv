@@ -48,19 +48,24 @@ done
 
 versions_dir="${PYENV_ROOT}/versions"
 
-# Fast path for rehash: skip filtering and link resolution
+# Fast path for rehash: collect executable names without formatting versions
 if [[ -n "$executables" ]]; then
-  if [ -d "$versions_dir" ]; then
-    # Avoid locale-aware collation when expanding the globs.
-    LC_COLLATE=C
-    shopt -s dotglob nullglob
-    files=("$versions_dir"/*/bin/* "$versions_dir"/*/envs/*/bin/*)
-    if (( ${#files[@]} )); then
-      # Deduplicate byte for byte. Only NUL and / are impossible in a
+  LC_COLLATE=C
+  shopt -s dotglob nullglob
+  # Avoid starting a pipeline when no versions have been installed.
+  entries=("$versions_dir"/*)
+  if (( ${#entries[@]} )) && [[ -x "$versions_dir" ]]; then
+    {
+      # Keep the root out of every expanded path. Only the producer changes
+      # directories, so relative PATH entries still work for sort and tr.
+      CDPATH= cd -P -- "$versions_dir" || exit 1
+      files=(*/bin/* */envs/*/bin/*)
+      # Deduplicate byte for byte. Only NUL and / cannot occur in a
       # basename, and command substitution cannot carry NUL.
-      printf '%s\0' "${files[@]##*/}" | LC_ALL=C sort -zu | LC_ALL=C tr '\0' /
-    fi
-    shopt -u dotglob nullglob
+      if (( ${#files[@]} )); then
+        printf '%s\0' "${files[@]##*/}"
+      fi
+    } | LC_ALL=C sort -zu | LC_ALL=C tr '\0' /
   fi
   exit 0
 fi
