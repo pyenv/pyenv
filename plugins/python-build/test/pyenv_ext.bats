@@ -243,6 +243,21 @@ OUT
   [[ "$(resolve_link "${INSTALL_ROOT}/bin/python-config")" == "python3.4-config" ]]
 }
 
+@test "verify_py21, verify_py22, verify_py23: verify the pythonX.Y executable" {
+  local version
+  for version in 2.1 2.2 2.3; do
+    executable "${INSTALL_ROOT}/${version}/bin/python${version}" <<OUT
+#!$BASH
+OUT
+
+    TMPDIR="$BATS_TEST_TMPDIR" run_inline_definition "${INSTALL_ROOT}/${version}" <<OUT
+build_package_verify_py${version/./}
+OUT
+    assert_success
+    assert_equal "$(resolve_link "${INSTALL_ROOT}/${version}/bin/python")" "python${version}"
+  done
+}
+
 @test "pyston: create python* symlinks" {
   mkdir -p "${BATS_TEST_TMPDIR}/pyston_2.3.5/bin"
   cd "${BATS_TEST_TMPDIR}/pyston_2.3.5"
