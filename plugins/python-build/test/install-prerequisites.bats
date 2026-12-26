@@ -15,6 +15,8 @@ liblzma-dev libzstd-dev"
 sqlite sqlite-devel tk8-devel libffi-devel xz-devel libuuid-devel gdbm-libs \
 libnsl2 libzstd-devel"
   optional_fedora="gdbm-devel mpdecimal-devel"
+
+  stub_detect_platform
 }
 
 stub_detect_platform() {
@@ -87,7 +89,6 @@ echo 'detect_platform() {
 }
 
 @test "installs optional prerequisites with --all" {
-  stub_detect_platform
   stub id '-u : echo 0'
   stub apt-get \
     'update -q : true' \
@@ -114,17 +115,35 @@ echo 'detect_platform() {
   unstub id
 }
 
+@test "installs with apt-get in derivatives of Debian and Ubuntu" {
+  stub_detect_platform "linuxmint 22.2"
+  stub id '-u : echo 0'
+  stub dnf
+  stub apt-get \
+    'update -q : true' \
+    "install -yq ${prerequisites} : true"
+
+  run pyenv-install-prerequisites
+
+  assert_success
+  unstub dnf
+  unstub apt-get
+  unstub id
+}
+
 @test "installs with dnf in Fedora" {
   stub_detect_platform "fedora 44"
   stub id '-u : echo 1000'
+  stub apt-get
   stub dnf
   stub sudo "dnf install -yq ${prerequisites_fedora} openssl-devel : true"
 
-  PATH="$(path_without apt-get)" run pyenv-install-prerequisites
+  run pyenv-install-prerequisites
 
   assert_success
   unstub sudo
   unstub dnf
+  unstub apt-get
   unstub id
 }
 

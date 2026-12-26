@@ -37,11 +37,6 @@ while (($#)); do
   shift
 done
 
-unsupported() {
-  echo "pyenv: installing build prerequisites is not supported on this system" >&2
-  exit 1
-}
-
 use_apt() {
   prerequisites=(
     make build-essential libssl-dev zlib1g-dev libbz2-dev libreadline-dev
@@ -49,18 +44,12 @@ use_apt() {
     tk-dev libxml2-dev libxmlsec1-dev libffi-dev liblzma-dev libzstd-dev
   )
 
-  if [[ -n $all ]]; then
-    optional=(
-      libgdbm-dev
-    )
-
-    eval "$(python-build --lib)"
-    detect_platform
-
-    # Ubutnu 24.04 doesn't provide mpdecimal for some reason.
-    if [[ $distro != "ubuntu 24.04" ]]; then
-      optional+=(libmpdec-dev)
-    fi
+  optional=(
+    libgdbm-dev
+  )
+  # Ubutnu 24.04 doesn't provide mpdecimal for some reason.
+  if [[ $distro != "ubuntu 24.04" ]]; then
+    optional+=(libmpdec-dev)
   fi
 
   set_sudo
@@ -69,12 +58,6 @@ use_apt() {
 }
 
 use_dnf() {
-  eval "$(python-build --lib)"
-  detect_platform
-
-  # Package names and repositories can differ in other distros with dnf.
-  [[ $distro == "fedora "* ]] || unsupported
-
   prerequisites=(
     make gcc patch zlib-devel bzip2 bzip2-devel readline-devel sqlite sqlite-devel
     tk8-devel libffi-devel xz-devel libuuid-devel gdbm-libs libnsl2 libzstd-devel
@@ -104,10 +87,16 @@ set_sudo() {
   fi
 }
 
-if command -v apt-get >/dev/null; then
-  use_apt
-elif command -v dnf >/dev/null; then
+eval "$(python-build --lib)"
+detect_platform
+
+# Package names and repositories can differ in other distros with dnf.
+if [[ $distro == "fedora "* ]] && command -v dnf >/dev/null; then
   use_dnf
+# Not limited to Debian and Ubuntu since their derivatives have other names.
+elif command -v apt-get >/dev/null; then
+  use_apt
 else
-  unsupported
+  echo "pyenv: installing build prerequisites is not supported on this system" >&2
+  exit 1
 fi
