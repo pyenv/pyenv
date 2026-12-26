@@ -12,6 +12,22 @@ load test_helper
   assert_success "$PYENV_ROOT/versions/3.12.6:$PYENV_ROOT/versions/3.11.9"
 }
 
+@test "prefix only removes python- from version names" {
+  mkdir -p "$PYENV_ROOT/versions/3.12.6/envs/app"
+
+  for version in python- python-. python-.. python-3.12.6/envs/app; do
+    run pyenv-prefix "$version"
+    assert_failure "pyenv: version \`$version' not installed"
+  done
+
+  run pyenv-prefix 3.12.6/envs/app
+  assert_success "$PYENV_ROOT/versions/3.12.6/envs/app"
+
+  mkdir -p "$PYENV_ROOT/versions/python-3.12.6/envs/app"
+  run pyenv-prefix python-3.12.6/envs/app
+  assert_success "$PYENV_ROOT/versions/python-3.12.6/envs/app"
+}
+
 @test "prefix prefers an exact python- name to a partial match" {
   mkdir -p "$PYENV_ROOT/versions/python-3.12" "$PYENV_ROOT/versions/3.12.6"
   run pyenv-prefix python-3.12

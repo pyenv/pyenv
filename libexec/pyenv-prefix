@@ -47,9 +47,13 @@ OLDIFS="$IFS"
     else
       # As in version-name, prefer an exact match before resolving a prefix.
       name="${version#python-}"
-      if [[ $version == python-?* && -d ${PYENV_ROOT}/versions/$name ]]; then
+      # Only strip the prefix from a single version name.
+      case "$name" in
+        ""|.|..|*/*|-*) name="$version" ;;
+      esac
+      if [[ $name != "$version" && -d ${PYENV_ROOT}/versions/$name ]]; then
         version="$name"
-      elif [[ $version == python-?* && ! -d ${PYENV_ROOT}/versions/$version ]] &&
+      elif [[ $name != "$version" && ! -d ${PYENV_ROOT}/versions/$version ]] &&
           resolved="$(pyenv-latest -b "$name")"; then
         version="$resolved"
       else
