@@ -255,6 +255,19 @@ OUT
   assert_success ".venv"
 }
 
+@test "does not invoke sort for fewer than two entries" {
+  create_path_executable sort 'touch "$PYENV_TEST_DIR/sort-called"; exit 1'
+
+  run pyenv-versions --bare
+  assert_success ""
+  assert [ ! -e "$PYENV_TEST_DIR/sort-called" ]
+
+  create_version "3.13.1"
+  run pyenv-versions --bare
+  assert_success "3.13.1"
+  assert [ ! -e "$PYENV_TEST_DIR/sort-called" ]
+}
+
 @test "sort supports version sorting" {
   create_version "1.9.0"
   create_version "1.53.0"
