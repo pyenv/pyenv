@@ -28,7 +28,7 @@ load test_helper
   assert_failure
   assert_output_glob <<!
 pyenv: cannot rehash: couldn't acquire lock ${PYENV_ROOT}/shims/.pyenv-shim for 1 seconds. Last error message:
-*/pyenv-rehash: line *: ${PYENV_ROOT}/shims/.pyenv-shim: cannot overwrite existing file
+*/pyenv-rehash.bash: line *: ${PYENV_ROOT}/shims/.pyenv-shim: cannot overwrite existing file
 !
 }
 
@@ -418,4 +418,35 @@ _PYENV_SHIM_PATH=${PYENV_TEST_DIR}/alt-shim
   assert_output <<!
 _PYENV_SHIM_PATH=
 !
+}
+
+@test "shim for symlinked pyenv without adjacent lib/ uses exec directly" {
+  # A symlinked pyenv has no adjacent ../libexec/pyenv-realpath.dylib.
+  unset PYENV_NATIVE_EXT
+  local link_dir="${PYENV_TEST_DIR}/usr-local/bin"
+  mkdir -p "$link_dir"
+  ln -s "${_PYENV_INSTALL_PREFIX}/libexec/pyenv" "$link_dir/pyenv"
+  create_alt_executable_in_version "3.4" "python3" 'echo "ok:$*"'
+
+  PATH="$link_dir:$PATH" run pyenv-rehash
+  assert_success ""
+
+  PYENV_VERSION=3.4 run "${PYENV_ROOT}/shims/python3" hello
+  assert_success "ok:hello"
+
+  # Even if an adjacent lib/pyenv.bash appears later, the shim must not have
+  # emitted a dead source branch for the symlinked location.
+  mkdir -p "${PYENV_TEST_DIR}/usr-local/lib"
+  : > "${PYENV_TEST_DIR}/usr-local/lib/pyenv.bash"
+  rm "$link_dir/pyenv"
+  create_executable "$link_dir" pyenv <<'SH'
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  echo "launched:$*"
+else
+  echo "sourced:$*"
+fi
+SH
+
+  run "${PYENV_ROOT}/shims/python3" hello
+  assert_success "launched:exec python3 hello"
 }
