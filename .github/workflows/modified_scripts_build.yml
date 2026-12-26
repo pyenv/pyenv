@@ -87,6 +87,10 @@ jobs:
           check_inputs = {
             'plugins/python-build/scripts/add_cpython.py',
             'plugins/python-build/scripts/test_add_cpython.py',
+            'plugins/python-build/scripts/add_micropython.py',
+            'plugins/python-build/scripts/test_add_micropython.py',
+            'plugins/python-build/scripts/add_jython.py',
+            'plugins/python-build/scripts/test_add_jython.py',
             'plugins/python-build/scripts/requirements.txt',
             '.github/actions/setup-python-build-scripts/action.yml',
             '.github/workflows/modified_scripts_build.yml',
@@ -106,7 +110,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-build-scripts
-      - run: python -m unittest test_add_cpython
+      - run: python -m unittest test_add_cpython test_add_micropython test_add_jython
         working-directory: plugins/python-build/scripts
       - if: needs.discover_modified_scripts.outputs.versions_cpython_releases
         run: python plugins/python-build/scripts/add_cpython.py --verify ${{ needs.discover_modified_scripts.outputs.versions_cpython_releases }}

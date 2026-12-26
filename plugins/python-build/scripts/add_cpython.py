@@ -44,7 +44,7 @@ OUT_DIR: pathlib.Path = here.parent.parent / "share" / "python-build"
 
 AUTO_ADD_VERSION_REF_RE = re.compile(
     r"^(?P<object_id>[0-9a-f]{40,64})\t"
-    r"refs/heads/auto_add_version/(?P<versions>\S+)$"
+    r"refs/heads/auto_add/cpython/(?P<versions>\S+)$"
 )
 OPENSSL_RELEASE_TAG_RE = re.compile(
     r"^openssl-(?P<major>\d+)\.\d+(?:\.\d+)*(?:[a-z]+\d*)?$"
@@ -376,7 +376,7 @@ def main():
 def get_pending_versions() -> typing.Set[packaging.version.Version]:
     ls_remote = subprocess.check_output(
         ("git", "-C", OUT_DIR, "ls-remote", "origin",
-         "refs/heads/auto_add_version/*"),
+         "refs/heads/auto_add/cpython/*"),
         text=True,
         timeout=30,
     )

@@ -11,34 +11,104 @@ permissions:
   pull-requests: write
 
 jobs:
-  add_cpython:
+  check:
     if: github.repository_owner == 'pyenv'
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    outputs:
+      found: ${{ steps.check.outputs.found }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Also get the branches of the earlier PRs
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-python-build-scripts
+
+      # So that they aren't added again. add_cpython.py checks that itself
+      # since it must not base new versions on unmerged ones
+      - name: get versions that already have a PR
+        run: |
+          for branch in $(git for-each-ref --format='%(refname)' --exclude=refs/remotes/origin/auto_add/cpython refs/remotes/origin/auto_add); do
+            git diff --name-only --diff-filter=A HEAD..."$branch" -- plugins/python-build/share \
+              | xargs -r git checkout "$branch" --
+          done
+          git -c user.name=ci -c user.email=ci commit --quiet --allow-empty -m "Versions that already have a PR"
+
+      - name: check for new versions
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import json
+          import os
+          import subprocess
+
+          # script: what to put before the versions in the PR name
+          flavors = {
+            'cpython': 'CPython ',
+            'jython': 'Jython ',
+            'micropython': 'MicroPython ',
+            'miniconda': '',  # also adds Anaconda so prints full names
+            'miniforge': 'miniforge3 ',
+            'pypy': 'PyPy ',
+            'rustpython': 'RustPython ',
+          }
+          patches = os.path.join(os.environ['RUNNER_TEMP'], 'patches')
+          os.mkdir(patches)
+
+          found, failed = [], []
+          for flavor, name in flavors.items():
+            result = subprocess.run(
+              ['python', f'plugins/python-build/scripts/add_{flavor}.py', '--verbose'],
+              stdout=subprocess.PIPE, text=True)
+            subprocess.check_call(['git', 'add', 'plugins/python-build/share'])
+            #0 means new version found, 1 not found, 2 another error
+            if result.returncode == 0:
+              versions = result.stdout.splitlines()
+              found.append({
+                'flavor': flavor,
+                'branch_name': f'auto_add/{flavor}/{"_".join(versions)}',
+                'pr_name': f'Add {name}{", ".join(versions)}',
+              })
+              subprocess.check_call(['git', 'diff', '--cached', '--binary', f'--output={patches}/{flavor}'])
+            elif result.returncode != 1:
+              failed.append(flavor)
+            subprocess.check_call(['git', 'reset', '--quiet', '--hard'])
+
+          if found:
+            with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f'found={json.dumps(found)}\n')
+          if failed:
+            raise SystemExit(f'Failed to check {", ".join(failed)}')
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.check.outputs.found }}
+        with:
+          name: patches
+          path: ${{ runner.temp }}/patches
+
+  add:
+    needs: check
+    # Even if checking some of the flavors failed
+    if: ${{ !cancelled() && needs.check.outputs.found }}
+    name: add_${{ matrix.flavor }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.check.outputs.found) }}
     runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-python-build-scripts
-
-      - name: check for a release
-        run: |
-          python plugins/python-build/scripts/add_cpython.py --verbose >added_versions.lst && rc=$? || rc=$?
-          #0 means new version found, 1 not found, 2 another error
-          [[ $rc -gt 1 ]] && false
-          echo "rc=$rc" >> $GITHUB_ENV
-      - name: set PR properties
-        if: env.rc == 0
-        shell: python
-        run: |
-          import os
-          import sys
-          versions=[l.rstrip() for l in open("added_versions.lst")]
-          with open(os.environ['GITHUB_ENV'],'a') as f:
-            f.write(f'branch_name=auto_add_version/{"_".join(versions)}\n')
-            f.write(f'pr_name=Add CPython {", ".join(versions)}\n')
-          os.remove("added_versions.lst")
+      - uses: actions/download-artifact@v8
+        with:
+          name: patches
+          path: ${{ runner.temp }}/patches
+      - run: git apply "$RUNNER_TEMP/patches/${{ matrix.flavor }}"
 
       # https://github.com/peter-evans/create-pull-request/blob/main/docs/concepts-guidelines.md#authenticating-with-github-app-generated-tokens
       - name: Generate Github token
-        if: env.rc == 0
         uses: actions/create-github-app-token@v3
         id: generate-token
         with:
@@ -46,9 +116,8 @@ jobs:
           private-key: ${{ secrets.PYENV_BOT_PRIVATE_KEY }}
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v8
-        if: env.rc == 0
         with:
-          branch: ${{ env.branch_name }}
-          title: ${{ env.pr_name }}
-          commit-message: ${{ env.pr_name }}
+          branch: ${{ matrix.branch_name }}
+          title: ${{ matrix.pr_name }}
+          commit-message: ${{ matrix.pr_name }}
           token: ${{ steps.generate-token.outputs.token }}

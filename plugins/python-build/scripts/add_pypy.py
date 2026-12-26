@@ -8,6 +8,8 @@ saving it to plugins/python-build/share/python-build.
 
 Written and tested in *CPython* 3.9.6. PyPy3 compatibility is not
 guaranteed, but it should work.
+
+Prints the added versions to stdout.
 """
 from pathlib import Path
 import argparse
@@ -108,8 +110,8 @@ hash={checksum_src}
 ver="pypy${{PYVER}}-v${{VERSION}}-src"
 url="https://downloads.python.org/pypy/${{ver}}.tar.{file_ext}"
 
-prefer_openssl11
-install_package "openssl-1.1.1f" "https://www.openssl.org/source/openssl-1.1.1f.tar.gz#186c6bfe6ecfba7a5b48c47f8a1673d0f3b0e5ba2e25602dd23b629975da3f35" mac_openssl --if has_broken_mac_openssl
+require_openssl3
+install_package "openssl-3.6.5" "https://github.com/openssl/openssl/releases/download/openssl-3.6.5/openssl-3.6.5.tar.gz#a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98" mac_openssl --if has_broken_mac_openssl
 install_package "${{ver}}" "${{url}}#${{hash}}" 'pypy_builder' "verify_py${{PYVER//./}}" '{ensurepip}'
 """.lstrip()
 
@@ -118,11 +120,13 @@ args = None
 logger = logging.getLogger(__name__)
 
 
-def main() -> bool:
+def main() -> int:
     html_session = HTMLSession()
     response = html_session.get(PYPY_CHECKSUMS)
+    response.raise_for_status()
     page = response.html
     checksum_blocks = page.find("pre.literal-block")
+    added = []
     for csum_block in checksum_blocks:
         python_version, pypy_version = parse_pypy_ver(csum_block.text)
         py_it = f"pypy{python_version}-{pypy_version}"
@@ -154,6 +158,12 @@ def main() -> bool:
                     else:
                         print(f"---- DRY RUN SCRIPT FOR {ps[0]} ----")
                         print(code)
+            # The same PyPy version comes in several Python versions
+            if kwargs and pypy_version not in added:
+                added.append(pypy_version)
+                if not args.dry_run:
+                    print(pypy_version)
+    return 0 if added else 1
 
 
 def parse_pypy_ver(csum_block:str) -> tuple[str,str]:
@@ -199,7 +209,12 @@ if __name__ == "__main__":
         "-d", "--dry-run", action="store_true",
         help="Do not write scripts, just report them to stdout",
     )
+    parser.add_argument(
+        "-v", "--verbose", action="store_true",
+        help="Increase verbosity",
+    )
     args = parser.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
     #sys.excepthook seems to have no effect in Github Actions
     try:
         sys.exit(main())

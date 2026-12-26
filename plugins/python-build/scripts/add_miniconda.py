@@ -10,6 +10,8 @@ Ignores releases below 4.3.30.
 Also ignores sub-patch releases if that major.minor.patch already exists,
 but otherwise, takes the latest sub-patch release for given OS/arch.
 Assumes all miniconda3 releases < 4.7 default to python 3.6, and anything else 3.7.
+
+Prints the added versions to stdout.
 """
 import logging
 import re
@@ -352,6 +354,7 @@ def get_available_condas(name, repo):
     logger.info("Fetching remote %(name)s versions",locals())
     session = requests_html.HTMLSession()
     response = session.get(repo)
+    response.raise_for_status()
     page: requests_html.HTML = response.html
     table = page.find("table", first=True)
     rows = table.find("tr")[1:]
@@ -383,7 +386,7 @@ def key_fn(spec: CondaSpec):
     )
 
 
-if __name__ == "__main__":
+def main() -> int:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument(
         "-d", "--dry-run", action="store_true",
@@ -438,3 +441,17 @@ if __name__ == "__main__":
         else:
             with open(fpath, "w") as f:
                 f.write(script_str)
+
+    if not parsed.dry_run:
+        # Miniconda has a script per Python version
+        for name in dict.fromkeys(f"{v.flavor}{v.suffix}-{v.version_str}" for v in to_add):
+            print(name)
+    return 0 if to_add else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        logging.exception("Unhandled exception occurred")
+        sys.exit(2)
