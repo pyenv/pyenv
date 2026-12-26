@@ -37,7 +37,14 @@ if ! ((${#versions[@]})); then
     echo "pyenv: no shell-specific version configured" >&2
     exit 1
   else
-    echo 'echo "$PYENV_VERSION"'
+    case "$shell" in
+    pwsh )
+      echo '$Env:PYENV_VERSION'
+      ;;
+    * )
+      echo 'echo "$PYENV_VERSION"'
+      ;;
+    esac
     exit
   fi
 fi

@@ -13,6 +13,15 @@ load test_helper
   assert_success "pyenv: no shell-specific version configured"
 }
 
+@test "shell prints the selected versions in PowerShell" {
+  command -v pwsh >/dev/null || skip "-- pwsh not installed"
+  PYENV_VERSION="1.2.3:4.5.6" run pwsh -NoProfile -NonInteractive -Command '
+    pyenv init - --no-rehash pwsh | Out-String | Invoke-Expression
+    pyenv shell
+  '
+  assert_success "1.2.3:4.5.6"
+}
+
 @test "no shell version" {
   mkdir -p "${PYENV_TEST_DIR}/myproject"
   cd "${PYENV_TEST_DIR}/myproject"
@@ -33,7 +42,7 @@ load test_helper
 
 @test "shell version (pwsh)" {
   PYENV_SHELL=pwsh PYENV_VERSION="1.2.3" run pyenv-sh-shell
-  assert_success 'echo "$PYENV_VERSION"'
+  assert_success '$Env:PYENV_VERSION'
 }
 
 @test "shell revert" {
