@@ -2793,7 +2793,7 @@ verify_python_module() {
 
 # Post-install check for Python 2.1.x
 build_package_verify_py21() {
-  verify_python "${2:-python2.1}"
+  verify_python "${2:-2.1}"
   try_python_module "readline" "GNU readline lib"
   verify_python_module "binascii" "binascii"
   # fixme: zlib doesn't link correctly on 64-bit Linux, due to being in
@@ -2804,7 +2804,7 @@ build_package_verify_py21() {
 
 # Post-install check for Python 2.2.x
 build_package_verify_py22() {
-  verify_python "${2:-python2.2}"
+  verify_python "${2:-2.2}"
   try_python_module "readline" "GNU readline lib"
   verify_python_module "binascii" "binascii"
   # fixme: zlib doesn't link correctly on 64-bit Linux, due to being in
@@ -2815,7 +2815,7 @@ build_package_verify_py22() {
 
 # Post-install check for Python 2.3.x
 build_package_verify_py23() {
-  verify_python "${2:-python2.3}"
+  verify_python "${2:-2.3}"
   try_python_module "readline" "GNU readline lib"
   verify_python_module "binascii" "binascii"
   # fixme: zlib doesn't link correctly on 64-bit Linux, due to being in
