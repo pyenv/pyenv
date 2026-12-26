@@ -176,8 +176,10 @@ OUT
 
 @test "install resolves :latest" {
   stub_python_build_lib
-  for i in {1..2}; do stub_python_build '--definitions : echo -e 3.4.2\\n3.5.1\\n3.5.2'; done
-  for i in {1..2}; do stub_python_build; done
+  for i in {1..2}; do
+    stub_python_build_lib '--definitions : echo -e 3.4.2\\n3.5.1\\n3.5.2'
+    stub_python_build_no_latest
+  done
 
   pyenv-hooks install; unstub pyenv-hooks
   PYENV_INSTALL_ROOT="$BATS_TEST_DIRNAME/../../.."
@@ -196,8 +198,10 @@ python-build 3.5.2 ${PYENV_ROOT}/versions/3.5.2
 
 @test "install :latest ignores prereleases, rolling releases, alternative srcs, and 't' versions" {
   stub_python_build_lib
-  for i in {1..2}; do stub_python_build_no_latest '--definitions : echo -e 3.4.2\\n3.5.1\\n3.5.2\\n3.5.3-dev\\n3.5.3-src\\n3.5.3a1\\n3.5.3b1\\n3.5.3rc1\\n3.5.3t\\n3.6.0a2\\n3.6.0a2t'; done
-  for i in {1..2}; do stub_python_build; done
+  for i in {1..2}; do
+    stub_python_build_lib '--definitions : echo -e 3.4.2\\n3.5.1\\n3.5.2\\n3.5.3-dev\\n3.5.3-src\\n3.5.3a1\\n3.5.3b1\\n3.5.3rc1\\n3.5.3t\\n3.6.0a2\\n3.6.0a2t'
+    stub_python_build_no_latest
+  done
 
   pyenv-hooks install; unstub pyenv-hooks
   PYENV_INSTALL_ROOT="$BATS_TEST_DIRNAME/../../.."
@@ -213,7 +217,29 @@ python-build 3.5.2 ${PYENV_ROOT}/versions/3.5.2
 !
 
   unstub python-build
-  unstub pyenv-latest
+}
+
+@test "install :latest only matches whole version components of the prefix" {
+  stub_python_build_lib
+  for i in {1..2}; do
+    stub_python_build_lib '--definitions : echo -e 3.1.4\\n3.1.5\\n3.10.1\\n3.11.2'
+    stub_python_build_no_latest
+  done
+
+  pyenv-hooks install; unstub pyenv-hooks
+  PYENV_INSTALL_ROOT="$BATS_TEST_DIRNAME/../../.."
+  export PYENV_HOOK_PATH="$PYENV_INSTALL_ROOT/pyenv.d"
+  [[ -d "$PYENV_INSTALL_ROOT/libexec" ]] || skip "python-build is installed separately from pyenv"
+  export PATH="$PATH:$PYENV_INSTALL_ROOT/libexec"
+
+  run pyenv-install 3.1:latest 3.1.4:latest
+  assert_success
+  assert_output <<!
+python-build 3.1.5 ${PYENV_ROOT}/versions/3.1.5
+python-build 3.1.4 ${PYENV_ROOT}/versions/3.1.4
+!
+
+  unstub python-build
 }
 
 @test "install installs local versions by default" {
