@@ -54,7 +54,7 @@ Or, if you would like to install the latest development release:
 
 ## Usage
 
-On Ubuntu, Debian, and Mint, install the recommended build dependencies with:
+On Ubuntu, Debian, Mint, and Fedora, install the recommended build dependencies with:
 
     pyenv install-prerequisites
 
