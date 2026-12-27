@@ -104,9 +104,8 @@ SH
   PROTOTYPE_SHIM_READ_SIZE=$((${#PROTOTYPE_SHIM_CONTENTS} + 1))
 }
 
-# Install a shim when it is first registered, replacing an existing copy
-# if it was overwritten. Hooks can then customize it without a later
-# registration overwriting their changes.
+# Replace overwritten or non-executable shims on first registration.
+# Later registrations leave hook customizations intact.
 install_shims() {
   local shim file shim_contents
   # Count bytes consistently across Bash versions, including multibyte paths.
@@ -118,7 +117,9 @@ install_shims() {
       # Read with a builtin to avoid a subprocess per shim. A successful
       # read means a NUL or extra character was found. Limit the read in
       # case a large file was accidentally written over a shim.
-      if IFS= read -r -d '' -n "$PROTOTYPE_SHIM_READ_SIZE" shim_contents 2>/dev/null < "$file" || [[ $shim_contents != "$PROTOTYPE_SHIM_CONTENTS" ]]; then
+      if [[ ! -x "$file" ]] ||
+         IFS= read -r -d '' -n "$PROTOTYPE_SHIM_READ_SIZE" shim_contents 2>/dev/null < "$file" ||
+         [[ $shim_contents != "$PROTOTYPE_SHIM_CONTENTS" ]]; then
         rm -f "$file"
       fi
     fi
