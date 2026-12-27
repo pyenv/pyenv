@@ -16,6 +16,8 @@ sqlite sqlite-devel tk8-devel libffi-devel xz-devel libuuid-devel gdbm-libs \
 libnsl2 libzstd-devel"
   optional_fedora="gdbm-devel mpdecimal-devel"
 
+  prerequisites_arch="base-devel openssl zlib xz tk zstd"
+
   stub_detect_platform
 }
 
@@ -159,18 +161,46 @@ echo 'detect_platform() {
   unstub id
 }
 
-@test "fails in other distros with dnf" {
+@test "installs with pacman on Arch Linux" {
+  stub_detect_platform "arch "
+  stub id '-u : echo 1000'
+  stub pacman
+  stub sudo 'echo "$@"'
+
+  run pyenv-install-prerequisites
+
+  assert_success "pacman -S --needed --noconfirm ${prerequisites_arch}"
+  unstub sudo
+  unstub pacman
+  unstub id
+}
+
+@test "installs optional prerequisites with --all on Arch Linux" {
+  stub_detect_platform "arch 20261220.0.641360"
+  stub id '-u : echo 0'
+  stub pacman "-S --needed --noconfirm ${prerequisites_arch} gdbm mpdecimal : true"
+
+  run pyenv-install-prerequisites --all
+
+  assert_success
+  unstub pacman
+  unstub id
+}
+
+@test "ignores dnf and pacman on unsupported distros" {
   stub_detect_platform "almalinux 9.8"
   stub dnf
+  stub pacman
 
   PATH="$(path_without apt-get)" run pyenv-install-prerequisites
 
   assert_failure "pyenv: installing build prerequisites is not supported on this system"
+  unstub pacman
   unstub dnf
 }
 
 @test "fails when no supported package manager is available" {
-  PATH="$(path_without apt-get dnf)" run pyenv-install-prerequisites
+  PATH="$(path_without apt-get dnf pacman)" run pyenv-install-prerequisites
 
   assert_failure "pyenv: installing build prerequisites is not supported on this system"
 }

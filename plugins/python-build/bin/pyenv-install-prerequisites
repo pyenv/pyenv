@@ -76,6 +76,15 @@ use_dnf() {
   "${sudo[@]}" dnf install -yq "${prerequisites[@]}" ${all:+"${optional[@]}"}
 }
 
+use_pacman() {
+  prerequisites=(base-devel openssl zlib xz tk zstd)
+  optional=(gdbm mpdecimal)
+
+  set_sudo
+  # Installing packages with -Sy can cause a partial upgrade.
+  "${sudo[@]}" pacman -S --needed --noconfirm "${prerequisites[@]}" ${all:+"${optional[@]}"}
+}
+
 set_sudo() {
   if [ "$(id -u)" -eq 0 ]; then
     sudo=()
@@ -93,6 +102,8 @@ detect_platform
 # Package names and repositories can differ in other distros with dnf.
 if [[ $distro == "fedora "* ]] && command -v dnf >/dev/null; then
   use_dnf
+elif [[ $distro == "arch "* ]] && command -v pacman >/dev/null; then
+  use_pacman
 # Not limited to Debian and Ubuntu since their derivatives have other names.
 elif command -v apt-get >/dev/null; then
   use_apt
