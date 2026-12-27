@@ -24,7 +24,7 @@ case "$1" in
     ;;
 version)
     shift
-    pyenv-link-version "$@"
+    _PYENV_LINK_REHASH=1 pyenv-link-version "$@"
     exit $?
     ;;
 *)

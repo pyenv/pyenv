@@ -26,6 +26,8 @@ $ pyenv link version "$(pyenv root)/versions/3.13.14-linux-x86_64" 3.13.14
 Linked new version named 3.13.14
 ```
 
+Linking refreshes the shims automatically unless you use `--dry`. If the refresh fails, the link remains in place. Run `pyenv rehash` to retry.
+
 Now you can make pyenv activate/use the venv automatically:
 
 ```console
