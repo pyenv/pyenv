@@ -110,8 +110,6 @@ set_sudo() {
 
 eval "$(python-build --lib)"
 detect_platform
-distro_name="${distro% *}"
-distro_version="${distro##* }"
 
 # Package names and repositories can differ in other distros with dnf.
 if [[ $distro_name == "fedora" ]] && command -v dnf >/dev/null; then

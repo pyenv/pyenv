@@ -73,7 +73,9 @@ lib() {
       ;;
     esac
 
-    distro=$(printf '%s' "$distro" | tr '[:upper:]' '[:lower:]')
+    distro=$(printf '%s' "$distro" | tr '[:upper:]' '[:lower:]') || return
+    distro_name="${distro% *}"
+    distro_version="${distro##* }"
   }
 
   if [ "$1" == "--$FUNCNAME" ]; then

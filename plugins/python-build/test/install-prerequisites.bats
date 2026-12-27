@@ -31,6 +31,7 @@ stub_detect_platform() {
 echo 'detect_platform() {
   os="Linux"
   distro="${1:-ubuntu 26.04}"
+  read -r distro_name distro_version <<< "\$distro"
   arch="hal9000"
 }
 '

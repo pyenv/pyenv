@@ -4,7 +4,7 @@ load test_helper
 
 read_platform() {
   bash -uc 'eval "$(python-build --lib)"
-    detect_platform && printf "%s\n" "$os" "$arch" "$distro"'
+    detect_platform && printf "%s\n" "$os" "$arch" "$distro" "$distro_name" "$distro_version"'
 }
 
 @test "platform detection in macOS" {
@@ -16,6 +16,8 @@ read_platform() {
 Darwin
 arm64
 macos 15.5.2
+macos
+15.5.2
 !
 
   unstub uname
@@ -37,6 +39,8 @@ VERSION_ID=99.99
 YetAnotherBSD
 hal_9000
 bolgenos 99.99
+bolgenos
+99.99
 !
 
   unstub uname
@@ -46,7 +50,7 @@ bolgenos 99.99
 @test "platform detection prefers os-release (integration)" {
   [[ -r /etc/os-release ]] || skip "/etc/os-release is not present"
   local expected
-  expected="$(. /etc/os-release && printf '%s %s' "${ID:-}" "${VERSION_ID:-}")"
+  expected="$(. /etc/os-release && printf '%s\n' "${ID:-} ${VERSION_ID:-}" "${ID:-}" "${VERSION_ID:-}")"
   stub uname '-s : echo Linux' '-m : echo x86_64'
   stub lsb_release
 
@@ -71,6 +75,8 @@ $expected
 Linux
 x86_64
 ubuntu 24.04
+ubuntu
+24.04
 !
 
   unstub uname
@@ -99,6 +105,8 @@ ubuntu 24.04
 Linux
 x86_64
 linux 99.99-whatever
+linux
+99.99-whatever
 !
 
   unstub uname
