@@ -115,6 +115,11 @@ if [ -z "$venv_name" ]; then
 fi
 
 case "$venv_name" in
+*' '* )
+    # Version files only read the first whitespace-delimited word on each line.
+    echo "pyenv-link: invalid version name \`${venv_name}': version names cannot contain spaces; pass a name without spaces" >&2
+    exit 1
+    ;;
 "" | */* | . | .. | *:* | system | *[[:cntrl:]]* )
     echo "pyenv-link: invalid version name \`${venv_name}'" >&2
     exit 1

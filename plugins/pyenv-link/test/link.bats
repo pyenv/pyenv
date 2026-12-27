@@ -39,6 +39,27 @@ OUT
   assert_equal "$PYENV_TEST_DIR/external env" "$(readlink "$PYENV_ROOT/versions/custom")"
 }
 
+@test "rejects inferred and explicit names containing spaces" {
+  mkdir -p "$PYENV_TEST_DIR/My Project/.venv"
+  create_executable "$PYENV_TEST_DIR/My Project/.venv/bin" python 'echo linked-python'
+  cd "$PYENV_TEST_DIR/My Project"
+
+  run pyenv link version .venv
+  assert_failure "pyenv-link: invalid version name \`My Project': version names cannot contain spaces; pass a name without spaces"
+  assert [ ! -L "$PYENV_ROOT/versions/My Project" ]
+
+  run pyenv link version .venv 'custom name'
+  assert_failure "pyenv-link: invalid version name \`custom name': version names cannot contain spaces; pass a name without spaces"
+  assert [ ! -L "$PYENV_ROOT/versions/custom name" ]
+
+  run pyenv link version .venv my-project
+  assert_success "Linked new version named my-project"
+  run pyenv local my-project
+  assert_success ""
+  run pyenv exec python
+  assert_success "linked-python"
+}
+
 @test "refuses a dangling destination link" {
   mkdir -p "$PYENV_ROOT/versions" "$PYENV_TEST_DIR/source"
   ln -s missing "$PYENV_ROOT/versions/dangling"

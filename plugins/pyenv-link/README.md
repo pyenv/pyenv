@@ -12,7 +12,8 @@ $ pyenv link version .venv
 Linked new version named myproject
 ```
 
-You can also specify a name to use for the venv.
+You can also specify a name to use for the venv. If the guessed name contains
+spaces, specify a name without spaces. The venv path itself may contain spaces.
 
 ```console
 $ pyenv link version .venv myname
