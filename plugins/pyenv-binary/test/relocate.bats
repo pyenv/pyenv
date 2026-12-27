@@ -214,6 +214,19 @@ STUB
   assert_output "prefix=${prefix}"
 }
 
+@test "leaves binary data containing the build prefix untouched" {
+  local prefix="${BATS_TEST_TMPDIR}/prefix"
+  local old="/build/2.7.18"
+  stub_patchelf
+  create_interpreter
+  printf '%s/bin/python2.7\0data' "$old" > "${BATS_TEST_TMPDIR}/original"
+  cp "${BATS_TEST_TMPDIR}/original" "${prefix}/data.bin"
+
+  run pyenv-binary-relocate "$prefix" "$old"
+  assert_success
+  cmp "${BATS_TEST_TMPDIR}/original" "${prefix}/data.bin"
+}
+
 @test "relocates macOS load commands without changing unrelated entries" {
   local prefix="${BATS_TEST_TMPDIR}/prefix&target"
   local old="/build prefix/3.12.7"

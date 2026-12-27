@@ -31,19 +31,17 @@ build_prefix="${2:-}"
 build_prefix="${build_prefix%/}"
 
 prefix_matches() {
-  local mode="$1"
   export LC_ALL=C
-  shift
   # BusyBox grep lacks --null. Let find delimit the matches there.
   if printf 'x\n' | grep --null -q x 2>/dev/null; then
-    find "$prefix" -type f "$@" -exec grep "${mode}lF" --null -e "$build_prefix" {} +
+    find "$prefix" -type f -exec grep -alF --null -e "$build_prefix" {} +
   else
-    find "$prefix" -type f "$@" -exec grep "${mode}qF" -e "$build_prefix" {} \; -print0
+    find "$prefix" -type f -exec grep -aqF -e "$build_prefix" {} \; -print0
   fi
 }
 
 relocate_prefix_files() {
-  local file build_prefix_pattern prefix_replacement
+  local file chunk build_prefix_pattern prefix_replacement
   [ -n "$build_prefix" ] && [ "$build_prefix" != "$prefix" ] || return 0
 
   # CPython records its installation prefix in generated scripts and build
@@ -52,12 +50,19 @@ relocate_prefix_files() {
   prefix_replacement="$(printf '%s\n' "$prefix" | sed 's/[\\&|]/\\&/g')"
 
   while IFS= read -r -d '' file; do
+    case "$file" in
+      *.pyc | *.pyo )
+        rm -f "$file"
+        continue
+        ;;
+    esac
+    # BusyBox grep ignores -I. Skip files containing a NUL before running sed.
+    if LC_ALL=C IFS= read -r -d '' chunk < "$file"; then
+      continue
+    fi
     sed -i.pyenv-$$ "s|${build_prefix_pattern}|${prefix_replacement}|g" "$file"
     rm -f "${file}.pyenv-$$"
-  done < <(prefix_matches -I ! -name '*.pyc' ! -name '*.pyo')
-  while IFS= read -r -d '' file; do
-    rm -f "$file"
-  done < <(prefix_matches -a \( -name '*.pyc' -o -name '*.pyo' \))
+  done < <(prefix_matches)
 }
 
 if [ "$(uname -s)" = "Darwin" ]; then
