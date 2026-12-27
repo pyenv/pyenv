@@ -30,6 +30,18 @@ fi
 build_prefix="${2:-}"
 build_prefix="${build_prefix%/}"
 
+prefix_matches() {
+  local mode="$1"
+  export LC_ALL=C
+  shift
+  # BusyBox grep lacks --null. Let find delimit the matches there.
+  if printf 'x\n' | grep --null -q x 2>/dev/null; then
+    find "$prefix" -type f "$@" -exec grep "${mode}lF" --null -e "$build_prefix" {} +
+  else
+    find "$prefix" -type f "$@" -exec grep "${mode}qF" -e "$build_prefix" {} \; -print0
+  fi
+}
+
 relocate_prefix_files() {
   local file build_prefix_pattern prefix_replacement
   [ -n "$build_prefix" ] && [ "$build_prefix" != "$prefix" ] || return 0
@@ -42,12 +54,10 @@ relocate_prefix_files() {
   while IFS= read -r -d '' file; do
     sed -i.pyenv-$$ "s|${build_prefix_pattern}|${prefix_replacement}|g" "$file"
     rm -f "${file}.pyenv-$$"
-  done < <(LC_ALL=C find "$prefix" -type f ! -name '*.pyc' ! -name '*.pyo' \
-    -exec grep -IlF --null -e "$build_prefix" {} +)
+  done < <(prefix_matches -I ! -name '*.pyc' ! -name '*.pyo')
   while IFS= read -r -d '' file; do
     rm -f "$file"
-  done < <(LC_ALL=C find "$prefix" -type f \( -name '*.pyc' -o -name '*.pyo' \) \
-    -exec grep -alF --null -e "$build_prefix" {} +)
+  done < <(prefix_matches -a \( -name '*.pyc' -o -name '*.pyo' \))
 }
 
 if [ "$(uname -s)" = "Darwin" ]; then
