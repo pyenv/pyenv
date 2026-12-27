@@ -129,7 +129,8 @@ pyenv install ./dist/3.12.7-linux-x86_64
 Rewrites the rpaths of a Python tree unpacked into `<prefix>` so the interpreter
 and its extension modules load the bundled libraries from there rather than from
 the path the archive was built at. Linux and FreeBSD use `patchelf`; macOS
-requires the original `<build-prefix>`. The generated definition calls this;
-you rarely run it by hand.
+requires the original `<build-prefix>`. On all three platforms, passing the
+build prefix also updates scripts such as `pip` and Python's build metadata.
+Generated definitions pass it automatically when recorded in the archive metadata.
 
 Relocation is implemented for Linux, FreeBSD and macOS.

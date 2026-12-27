@@ -8,6 +8,8 @@
 #   so the interpreter and its extension modules load the bundled libraries from
 #   their new location rather than the path it was built at. Requires patchelf on
 #   Linux and FreeBSD, or otool and install_name_tool on macOS.
+#   Supply <build-prefix> to update scripts and build metadata as well.
+#   This argument is required on macOS.
 #
 #   The definition that `pyenv binary generate-installer' produces calls this
 #   after `install_package ... copy' has laid the tree down.
@@ -25,9 +27,30 @@ if [ -z "$prefix" ]; then
   exit 1
 fi
 
+build_prefix="${2:-}"
+build_prefix="${build_prefix%/}"
+
+relocate_prefix_files() {
+  local file build_prefix_pattern prefix_replacement
+  [ -n "$build_prefix" ] && [ "$build_prefix" != "$prefix" ] || return 0
+
+  # CPython records its installation prefix in generated scripts and build
+  # metadata. Bytecode can also retain source filenames from the build tree.
+  build_prefix_pattern="$(printf '%s\n' "$build_prefix" | sed 's/[][\\.^$*|]/\\&/g')"
+  prefix_replacement="$(printf '%s\n' "$prefix" | sed 's/[\\&|]/\\&/g')"
+
+  while IFS= read -r -d '' file; do
+    sed -i.pyenv-$$ "s|${build_prefix_pattern}|${prefix_replacement}|g" "$file"
+    rm -f "${file}.pyenv-$$"
+  done < <(LC_ALL=C find "$prefix" -type f ! -name '*.pyc' ! -name '*.pyo' \
+    -exec grep -IlF --null -e "$build_prefix" {} +)
+  while IFS= read -r -d '' file; do
+    rm -f "$file"
+  done < <(LC_ALL=C find "$prefix" -type f \( -name '*.pyc' -o -name '*.pyo' \) \
+    -exec grep -alF --null -e "$build_prefix" {} +)
+}
+
 if [ "$(uname -s)" = "Darwin" ]; then
-  build_prefix="${2:-}"
-  build_prefix="${build_prefix%/}"
   if [ -z "$build_prefix" ]; then
     echo "pyenv-binary: need the original build prefix to relocate a macOS binary" >&2
     exit 1
@@ -102,21 +125,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
     relocate_macho "$so" '@loader_path/../..'
   done < <(find "$prefix" -type f -path '*/lib/python*/lib-dynload/*.so')
 
-  # CPython records its installation prefix in generated scripts and build
-  # metadata. Bytecode can also retain source filenames from the build tree.
-  build_prefix_pattern="$(printf '%s\n' "$build_prefix" | sed 's/[][\\.^$*|]/\\&/g')"
-  prefix_replacement="$(printf '%s\n' "$prefix" | sed 's/[\\&|]/\\&/g')"
-  while IFS= read -r file; do
-    if LC_ALL=C grep -IqF "$build_prefix" "$file"; then
-      sed -i.bak "s|${build_prefix_pattern}|${prefix_replacement}|g" "$file"
-      rm -f "${file}.bak"
-    fi
-  done < <(find "$prefix" -type f ! -name '*.pyc' ! -name '*.pyo')
-  while IFS= read -r file; do
-    if LC_ALL=C grep -aqF "$build_prefix" "$file"; then
-      rm -f "$file"
-    fi
-  done < <(find "$prefix" -type f \( -name '*.pyc' -o -name '*.pyo' \))
+  relocate_prefix_files
   exit
 fi
 
@@ -152,3 +161,5 @@ fi
 while IFS= read -r so; do
   patchelf --set-rpath "$prefix/lib" "$so"
 done < <(find "$prefix" -path '*/lib-dynload/*.so')
+
+relocate_prefix_files
