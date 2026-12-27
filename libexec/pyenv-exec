@@ -71,7 +71,7 @@ done
 set -u
 
 shift 1
-if [ "${PYENV_BIN_PATH#${PYENV_ROOT}}" != "${PYENV_BIN_PATH}" ]; then
+if [[ -n "$PYENV_ROOT" && "$PYENV_BIN_PATH/" == "${PYENV_ROOT%/}/"* ]]; then
   # Only add to $PATH for non-system version.
   export PATH="${PYENV_BIN_PATH}:${PATH}"
 fi

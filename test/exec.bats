@@ -132,6 +132,29 @@ OUT
   assert_success "$PATH"
 }
 
+@test "prepends the selected version's bin directory when PYENV_ROOT contains glob characters" {
+  export PYENV_ROOT="${PYENV_TEST_DIR}/root[1]"
+  export PYENV_VERSION=custom
+  create_path_executable "helper" "echo system"
+  create_alt_executable "helper" "echo custom"
+  create_alt_executable "probe" "helper"
+
+  run pyenv-exec probe
+  assert_success "custom"
+}
+
+@test "does not prepend a system bin directory that shares PYENV_ROOT's prefix" {
+  local sibling_bin="${PYENV_ROOT}-sibling/bin"
+  export PYENV_VERSION=system
+  create_path_executable "helper" "echo original"
+  create_executable "$sibling_bin" "helper" "echo sibling"
+  create_executable "$sibling_bin" "probe" "helper"
+  export PATH="$PATH:$sibling_bin"
+
+  run pyenv-exec probe
+  assert_success "original"
+}
+
 @test "sets/adds to _PYENV_SHIM_PATHS_{PROGRAM} when _PYENV_SHIM_PATH is set, unsets _PYENV_SHIM_PATH" {
   progname='123;wacky-prog.name ^%$#'
   envvarname="_PYENV_SHIM_PATHS_123_WACKY_PROG_NAME_____"
