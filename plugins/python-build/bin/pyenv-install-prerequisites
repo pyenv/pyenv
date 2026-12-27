@@ -85,6 +85,18 @@ use_pacman() {
   "${sudo[@]}" pacman -S --needed --noconfirm "${prerequisites[@]}" ${all:+"${optional[@]}"}
 }
 
+use_zypper() {
+  prerequisites=(
+    gcc bzip2 libbz2-devel xz xz-devel libopenssl-devel ncurses-devel
+    readline-devel zlib-devel tk-devel libffi-devel sqlite3-devel make findutils
+    patch gawk libzstd-devel libuuid-devel
+  )
+  optional=(gdbm-devel mpdecimal-devel)
+
+  set_sudo
+  "${sudo[@]}" zypper --non-interactive install "${prerequisites[@]}" ${all:+"${optional[@]}"}
+}
+
 set_sudo() {
   if [ "$(id -u)" -eq 0 ]; then
     sudo=()
@@ -104,6 +116,9 @@ if [[ $distro == "fedora "* ]] && command -v dnf >/dev/null; then
   use_dnf
 elif [[ $distro == "arch "* ]] && command -v pacman >/dev/null; then
   use_pacman
+elif [[ $distro == "opensuse-leap "* || $distro == "opensuse-tumbleweed "* ]] &&
+  command -v zypper >/dev/null; then
+  use_zypper
 # Not limited to Debian and Ubuntu since their derivatives have other names.
 elif command -v apt-get >/dev/null; then
   use_apt

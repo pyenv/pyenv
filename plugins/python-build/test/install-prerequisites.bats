@@ -18,6 +18,10 @@ libnsl2 libzstd-devel"
 
   prerequisites_arch="base-devel openssl zlib xz tk zstd"
 
+  prerequisites_opensuse="gcc bzip2 libbz2-devel xz xz-devel libopenssl-devel \
+ncurses-devel readline-devel zlib-devel tk-devel libffi-devel sqlite3-devel \
+make findutils patch gawk libzstd-devel libuuid-devel"
+
   stub_detect_platform
 }
 
@@ -187,20 +191,48 @@ echo 'detect_platform() {
   unstub id
 }
 
-@test "ignores dnf and pacman on unsupported distros" {
+@test "installs with zypper on openSUSE Leap" {
+  stub_detect_platform "opensuse-leap 16.1"
+  stub id '-u : echo 1000'
+  stub zypper
+  stub sudo 'echo "$@"'
+
+  run pyenv-install-prerequisites
+
+  assert_success "zypper --non-interactive install ${prerequisites_opensuse}"
+  unstub sudo
+  unstub zypper
+  unstub id
+}
+
+@test "installs optional prerequisites with --all on openSUSE Tumbleweed" {
+  stub_detect_platform "opensuse-tumbleweed 20261225"
+  stub id '-u : echo 0'
+  stub zypper "--non-interactive install ${prerequisites_opensuse} gdbm-devel mpdecimal-devel : true"
+
+  run pyenv-install-prerequisites --all
+
+  assert_success
+  unstub zypper
+  unstub id
+}
+
+@test "ignores dnf, pacman, and zypper on unsupported distros" {
   stub_detect_platform "almalinux 9.8"
   stub dnf
   stub pacman
+  stub zypper
 
   PATH="$(path_without apt-get)" run pyenv-install-prerequisites
 
   assert_failure "pyenv: installing build prerequisites is not supported on this system"
+  unstub zypper
   unstub pacman
   unstub dnf
 }
 
 @test "fails when no supported package manager is available" {
-  PATH="$(path_without apt-get dnf pacman)" run pyenv-install-prerequisites
+  PATH="$(path_without apt-get dnf pacman zypper)" run pyenv-install-prerequisites
 
   assert_failure "pyenv: installing build prerequisites is not supported on this system"
 }
