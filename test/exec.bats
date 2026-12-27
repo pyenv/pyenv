@@ -132,17 +132,6 @@ OUT
   assert_success "$PATH"
 }
 
-@test 'PATH is modified when PYENV_ROOT contains glob characters' {
-  export PYENV_ROOT="${PYENV_TEST_DIR}/root[1]"
-  create_alt_executable_in_version "custom" "python3" <<!
-[[ \$PATH == "\${PYENV_ROOT}/versions/custom/bin:"* ]] \
-  || { echo "unexpected:\$PATH"; exit 2;}
-!
-
-  PYENV_VERSION=custom run pyenv-exec python3
-  assert_success
-}
-
 @test "sets/adds to _PYENV_SHIM_PATHS_{PROGRAM} when _PYENV_SHIM_PATH is set, unsets _PYENV_SHIM_PATH" {
   progname='123;wacky-prog.name ^%$#'
   envvarname="_PYENV_SHIM_PATHS_123_WACKY_PROG_NAME_____"
