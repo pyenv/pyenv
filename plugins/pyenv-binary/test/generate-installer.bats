@@ -210,3 +210,81 @@ create_meta() {
   assert_line "Installed Python-3.12.7-binary to ${prefix}"
   assert [ -x "${prefix}/bin/python" ]
 }
+
+@test "refuses a non-glibc Linux host for a glibc archive" {
+  local out="${BATS_TEST_TMPDIR}/definition"
+  pyenv-binary-generate-installer "$(create_meta Linux x86_64 'glibc 2.31')" \
+    --archive-url http://example.com/a.tar.gz -o "$out"
+  create_stub uname 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac'
+  create_stub getconf 'exit 1'
+
+  run bash "$out"
+  assert_failure "pyenv-binary: archive needs glibc 2.31 or newer, but this system does not use glibc"
+}
+
+@test "refuses a musl Linux host when getconf is unavailable" {
+  local out="${BATS_TEST_TMPDIR}/definition"
+  pyenv-binary-generate-installer "$(create_meta Linux x86_64 'glibc 2.31')" \
+    --archive-url http://example.com/a.tar.gz -o "$out"
+  create_stub uname 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac'
+  create_stub ldd 'echo "musl libc (x86_64)" >&2; exit 1'
+
+  PATH="$(path_without getconf)" run bash "$out"
+  assert_failure "pyenv-binary: archive needs glibc 2.31 or newer, but this system does not use glibc"
+}
+
+@test "compares multi-digit glibc versions numerically" {
+  local out_older="${BATS_TEST_TMPDIR}/def_older"
+  local out_newer="${BATS_TEST_TMPDIR}/def_newer"
+  pyenv-binary-generate-installer "$(create_meta Linux x86_64 'glibc 2.31')" \
+    --archive-url http://example.com/a.tar.gz -o "$out_older"
+  pyenv-binary-generate-installer "$(create_meta Linux x86_64 'glibc 2.9')" \
+    --archive-url http://example.com/a.tar.gz -o "$out_newer"
+  create_stub uname 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac'
+
+  create_stub getconf 'echo "glibc 2.9"'
+  run bash "$out_older"
+  assert_failure "pyenv-binary: archive needs glibc 2.31 or newer, but this system has 2.9"
+
+  create_stub getconf 'echo "glibc 2.31"'
+  PATH="$(path_without patchelf)" run bash "$out_newer"
+  assert_failure "pyenv-binary: need patchelf to relocate the binary"
+}
+
+@test "checks non-system library paths on macOS and skips dyld shared cache paths" {
+  local out="${BATS_TEST_TMPDIR}/definition"
+  local meta="$(create_meta Darwin arm64 '' /build/3.12.7)"
+  local present="${BATS_TEST_TMPDIR}/libpresent.dylib"
+  local missing="${BATS_TEST_TMPDIR}/libmissing.dylib"
+  touch "$present"
+  {
+    echo "dep=/usr/lib/libSystem.B.dylib"
+    echo "dep=/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+    echo "dep=${present}"
+    echo "dep=${missing}"
+  } >> "$meta"
+  pyenv-binary-generate-installer "$meta" \
+    --archive-url http://example.com/a.tar.gz -o "$out"
+  create_stub uname 'case "$1" in -s) echo Darwin;; -m) echo arm64;; esac'
+
+  run bash "$out"
+  assert_failure "pyenv-binary: missing required system libraries: ${missing}"
+}
+
+@test "does not warn about ldconfig on macOS when required libraries exist" {
+  local out="${BATS_TEST_TMPDIR}/definition"
+  local meta="$(create_meta Darwin arm64 '' /build/3.12.7)"
+  local present="${BATS_TEST_TMPDIR}/libpresent.dylib"
+  touch "$present"
+  {
+    echo "dep=/usr/lib/libSystem.B.dylib"
+    echo "dep=${present}"
+  } >> "$meta"
+  pyenv-binary-generate-installer "$meta" \
+    --archive-url http://example.com/a.tar.gz -o "$out"
+  create_stub uname 'case "$1" in -s) echo Darwin;; -m) echo arm64;; esac'
+  create_path_executable install_name_tool true
+
+  PATH="$(path_without otool)" run bash "$out"
+  assert_failure "pyenv-binary: need otool to relocate the binary"
+}
