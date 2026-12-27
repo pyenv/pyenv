@@ -45,7 +45,7 @@ _pyenv_cmd_exec() {
   set -u
 
   shift 1
-  if [ "${PYENV_BIN_PATH#${PYENV_ROOT}}" != "${PYENV_BIN_PATH}" ]; then
+  if [[ $PYENV_BIN_PATH == "$PYENV_ROOT"* ]]; then
     # Only add to $PATH for non-system version.
     export PATH="${PYENV_BIN_PATH}:${PATH}"
   fi
@@ -55,7 +55,7 @@ _pyenv_cmd_exec() {
     if [[ "$VERSIONS" == *:* ]]; then
       VERSION="${VERSIONS%%:*}"
       echo "pyenv: Warning: multiple Python versions are selected." \
-      "Setting environment variables for the first one, (${VERSION#$PYENV_ROOT})" >&2
+      "Setting environment variables for the first one, (${VERSION#"$PYENV_ROOT"})" >&2
     else
       VERSION="$VERSIONS"
     fi
