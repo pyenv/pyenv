@@ -42,8 +42,11 @@ architecture it was built for.
 
 Resolves `<version>` like `pyenv install` does, then installs the package that
 `find` reports for it from pyenv.github.io under that name. It doesn't fall back
-to an older version. The definition checks its system-library requirements
-when an `ldconfig` cache is available; otherwise, it warns and proceeds.
+to an older version. On Linux and FreeBSD, the definition checks its
+system-library requirements when an `ldconfig` cache is available (otherwise
+it warns and proceeds); on macOS, it checks that non-system library paths
+outside `/System/Library/` and `/usr/lib/` exist on disk and fails if any are
+missing.
 
 ```sh
 pyenv binary install 3.14.7
@@ -112,9 +115,10 @@ you can host it anywhere (it does not have to be a pyenv location); the archive
 itself must sit next to the `.meta` file so its checksum can be baked into the
 definition.
 
-The definition refuses to install on a different OS/architecture, or an older
-glibc, than the archive was built for, and checks that the system libraries it
-needs are present.
+The definition refuses to install on a different OS/architecture, or on a
+non-glibc or older-glibc Linux host, than the archive was built for, and checks
+that the system libraries it needs are present (using `ldconfig` on Linux and
+FreeBSD, or on-disk checks for non-system libraries on macOS).
 
 ```sh
 pyenv binary generate-installer ./dist/3.12.7-linux-x86_64.meta \

@@ -162,29 +162,47 @@ _pyenv_binary_version_lt() {
 case "$EXPECT_LIBC" in
 "glibc "* )
   build_libc="${EXPECT_LIBC#glibc }"
+  target_libc=
+  libc_detected=
   if command -v getconf >/dev/null 2>&1; then
     target_libc="$(getconf GNU_LIBC_VERSION 2>/dev/null || true)"
-    case "$target_libc" in
-    "glibc "* )
-      target_libc="${target_libc#glibc }"
-      if _pyenv_binary_version_lt "$target_libc" "$build_libc"; then
-        echo "pyenv-binary: archive needs glibc ${build_libc} or newer, but this system has ${target_libc}" >&2
-        exit 1
+    libc_detected=1
+  elif command -v ldd >/dev/null 2>&1; then
+    ldd_out="$(ldd --version 2>&1 || true)"
+    ldd_line="${ldd_out%%$'\n'*}"
+    ldd_line="${ldd_line%"${ldd_line##*[![:space:]]}"}"
+    case "$ldd_line" in
+    *"GNU libc"* | *GLIBC* | *glibc* )
+      ldd_ver="${ldd_line##* }"
+      if [[ "$ldd_ver" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?([-+].*)?$ ]]; then
+        target_libc="glibc ${ldd_ver}"
+        libc_detected=1
       fi
       ;;
-    * )
-      echo "pyenv-binary: archive needs ${EXPECT_LIBC} or newer, but this system does not use glibc" >&2
-      exit 1
+    "" )
       ;;
-    esac
-  elif command -v ldd >/dev/null 2>&1; then
-    case "$(ldd --version 2>&1 || true)" in
-    *[Mm][Uu][Ss][Ll]* )
-      echo "pyenv-binary: archive needs ${EXPECT_LIBC} or newer, but this system does not use glibc" >&2
-      exit 1
+    * )
+      libc_detected=1
       ;;
     esac
   fi
+  case "$target_libc" in
+  "glibc "* )
+    target_libc="${target_libc#glibc }"
+    if _pyenv_binary_version_lt "$target_libc" "$build_libc"; then
+      echo "pyenv-binary: archive needs glibc ${build_libc} or newer, but this system has ${target_libc}" >&2
+      exit 1
+    fi
+    ;;
+  * )
+    if [ -n "$libc_detected" ]; then
+      echo "pyenv-binary: archive needs ${EXPECT_LIBC} or newer, but this system does not use glibc" >&2
+    else
+      echo "pyenv-binary: archive needs ${EXPECT_LIBC} or newer, but cannot determine system libc version" >&2
+    fi
+    exit 1
+    ;;
+  esac
   ;;
 esac
 

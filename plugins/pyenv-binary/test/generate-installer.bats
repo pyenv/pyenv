@@ -233,6 +233,45 @@ create_meta() {
   assert_failure "pyenv-binary: archive needs glibc 2.31 or newer, but this system does not use glibc"
 }
 
+@test "refuses a uClibc Linux host when getconf is unavailable" {
+  local out="${BATS_TEST_TMPDIR}/definition"
+  pyenv-binary-generate-installer "$(create_meta Linux x86_64 'glibc 2.31')" \
+    --archive-url http://example.com/a.tar.gz -o "$out"
+  create_stub uname 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac'
+  create_stub ldd 'echo "uClibc-ng 1.0.43"'
+
+  PATH="$(path_without getconf)" run bash "$out"
+  assert_failure "pyenv-binary: archive needs glibc 2.31 or newer, but this system does not use glibc"
+}
+
+@test "checks glibc version via ldd when getconf is unavailable" {
+  local out="${BATS_TEST_TMPDIR}/definition"
+  pyenv-binary-generate-installer "$(create_meta Linux x86_64 'glibc 2.31')" \
+    --archive-url http://example.com/a.tar.gz -o "$out"
+  create_stub uname 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac'
+
+  local limited_path
+  limited_path="$(path_without getconf patchelf)"
+
+  create_stub ldd 'echo "ldd (Debian GLIBC 2.28-10) 2.28"'
+  PATH="$limited_path" run bash "$out"
+  assert_failure "pyenv-binary: archive needs glibc 2.31 or newer, but this system has 2.28"
+
+  create_stub ldd 'echo "ldd (GNU libc) 2.39"'
+  PATH="$limited_path" run bash "$out"
+  assert_failure "pyenv-binary: need patchelf to relocate the binary"
+}
+
+@test "fails closed when neither getconf nor ldd is available" {
+  local out="${BATS_TEST_TMPDIR}/definition"
+  pyenv-binary-generate-installer "$(create_meta Linux x86_64 'glibc 2.31')" \
+    --archive-url http://example.com/a.tar.gz -o "$out"
+  create_stub uname 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac'
+
+  PATH="$(path_without getconf ldd)" run bash "$out"
+  assert_failure "pyenv-binary: archive needs glibc 2.31 or newer, but cannot determine system libc version"
+}
+
 @test "compares multi-digit glibc versions numerically" {
   local out_older="${BATS_TEST_TMPDIR}/def_older"
   local out_newer="${BATS_TEST_TMPDIR}/def_newer"
