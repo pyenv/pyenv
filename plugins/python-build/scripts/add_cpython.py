@@ -13,7 +13,7 @@ import io
 import itertools
 import logging
 import operator
-import os.path
+import os
 import pathlib
 import pprint
 import re
@@ -47,7 +47,7 @@ AUTO_ADD_VERSION_REF_RE = re.compile(
     r"refs/heads/auto_add/cpython/(?P<versions>\S+)$"
 )
 OPENSSL_RELEASE_TAG_RE = re.compile(
-    r"^openssl-(?P<major>\d+)\.\d+(?:\.\d+)*(?:[a-z]+\d*)?$"
+    r"^openssl-(?P<version>(?P<major>\d+)\.\d+(?:\.\d+)*(?:[a-z]+\d*)?)$"
 )
 
 T_THUNK=\
@@ -612,6 +612,20 @@ class CPythonExistingScriptsDirectory(KeyedList[_CPythonExistingScriptInfo, pack
         return max(v for v in self if v.version < version)
 
 
+def _parse_openssl_version(version: str) -> packaging.version.Version:
+    # Legacy OpenSSL 0.x/1.x releases use trailing letters (e.g. 1.1.1w) as
+    # patch levels after the base release rather than PEP 440 prereleases.
+    if match := re.fullmatch(
+        r"(?P<base>(?P<major>\d+)\.\d+(?:\.\d+)*)(?P<patch>[a-z]+)",
+        version,
+    ):
+        if int(match.group("major")) < 3:
+            return packaging.version.Version(
+                f"{match.group('base')}+{match.group('patch')}"
+            )
+    return packaging.version.Version(version)
+
+
 class _OpenSSLVersionInfo(typing.NamedTuple):
     version: packaging.version.Version
     package_name: str
@@ -630,25 +644,38 @@ class OpenSSLVersionsDirectory(KeyedList[_OpenSSLVersionInfo, packaging.version.
         if matching:
             return max(matching, key=lambda release: release.version)
 
-        url = "https://api.github.com/repos/openssl/openssl/releases"
+        headers = None
+        if token := os.environ.get("GITHUB_TOKEN"):
+            headers = {"Authorization": f"Bearer {token}"}
+
+        candidates = []
+        url = "https://api.github.com/repos/openssl/openssl/releases?per_page=100"
         while url:
-            response = Requests.get(url)
-            matching = [
-                release
-                for release in response.json()
-                if not release['draft']
-                and not release['prerelease']
-                and (match := OPENSSL_RELEASE_TAG_RE.fullmatch(
-                    release['tag_name']
-                ))
-                and int(match.group('major')) == major
-            ]
-            if matching:
-                j_release = matching[0]
+            response = Requests.get(url, headers=headers)
+            releases = response.json()
+            for release in releases:
+                if release['draft'] or release['prerelease']:
+                    continue
+                if not (match := OPENSSL_RELEASE_TAG_RE.fullmatch(release['tag_name'])):
+                    continue
+                if int(match.group('major')) != major:
+                    continue
+                try:
+                    release_version = _parse_openssl_version(match.group('version'))
+                except packaging.version.InvalidVersion:
+                    logger.debug(
+                        f"Ignoring OpenSSL release with unparseable tag: {release['tag_name']}"
+                    )
+                    continue
+                candidates.append((release_version, release))
+            if not releases:
                 break
             url = response.links.get('next', {}).get('url')
-        else:
+
+        if not candidates:
             raise ValueError(f"No OpenSSL {major}.x release found")
+
+        _, j_release = max(candidates, key=operator.itemgetter(0))
 
         # noinspection PyTypeChecker
         # urlparse can parse str as well as bytes
@@ -666,7 +693,7 @@ class OpenSSLVersionsDirectory(KeyedList[_OpenSSLVersionInfo, packaging.version.
         # but let's not rely on that
         # splitext doesn't work with a chained extension, it only splits off the last one
         package_name, package_version_str = re.match(r"([^-]+-(.*?))\.\D", package_filename).groups()
-        package_version = packaging.version.Version(package_version_str)
+        package_version = _parse_openssl_version(package_version_str)
 
         package_url = more_itertools.one(
             asset['browser_download_url']
@@ -833,8 +860,8 @@ class Url:
 
 class Requests:
     @staticmethod
-    def get(url: str, *, session=None, stream=False) -> requests.Response:
-        response = (session or requests).get(url, timeout=30, stream=stream)
+    def get(url: str, *, session=None, stream=False, headers=None) -> requests.Response:
+        response = (session or requests).get(url, timeout=30, stream=stream, headers=headers)
         response.raise_for_status()
         return response
 
