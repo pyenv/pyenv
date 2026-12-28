@@ -131,3 +131,28 @@ load test_helper
   done
   assert_equal 1 "$count"
 }
+
+@test "PYENV_HOOK_PATH does not duplicate plugin hooks when PYENV_ROOT symlinks to install prefix" {
+  local install_prefix="${BATS_TEST_TMPDIR}/install-prefix"
+  local root_link="${BATS_TEST_TMPDIR}/pyenv-root-link"
+  mkdir -p "${install_prefix}/libexec" \
+    "${install_prefix}/plugins/sys-plugin/etc/pyenv.d"
+  cp "${BATS_TEST_DIRNAME%/*}/libexec/pyenv" "${install_prefix}/libexec/pyenv"
+  if [ -f "${BATS_TEST_DIRNAME%/*}/libexec/pyenv-realpath.dylib" ]; then
+    cp "${BATS_TEST_DIRNAME%/*}/libexec/pyenv-realpath.dylib" "${install_prefix}/libexec/"
+  fi
+  ln -s "$install_prefix" "$root_link"
+
+  unset PYENV_HOOK_PATH
+  PYENV_ROOT="$root_link" run "${install_prefix}/libexec/pyenv" echo -F: "PYENV_HOOK_PATH"
+  assert_success
+  local count=0 line
+  for line in "${lines[@]}"; do
+    case "$line" in
+    */plugins/sys-plugin/etc/pyenv.d )
+      count=$((count + 1))
+      ;;
+    esac
+  done
+  assert_equal 1 "$count"
+}
