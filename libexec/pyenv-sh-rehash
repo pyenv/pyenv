@@ -20,7 +20,11 @@ fish )
   # no executable cache
   echo "command pyenv rehash"
   ;;
+bash )
+  # `hash -r' fails if hashing is disabled
+  echo "command pyenv rehash && if [ -o hashall ]; then hash -r; fi"
+  ;;
 * )
-  echo "command pyenv rehash && { hash -r 2>/dev/null || true; }"
+  echo "command pyenv rehash && hash -r"
   ;;
 esac
