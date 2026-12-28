@@ -67,6 +67,29 @@ SH
   assert_success "${PYENV_TEST_DIR}/bin/kill-all-humans"
 }
 
+@test "searches PATH for system version (shims under other PATH entries)" {
+  local custom="${PYENV_TEST_DIR}/custom"
+  create_path_executable "kill-all-humans"
+  create_executable "${PYENV_ROOT}/shims" "kill-all-humans"
+  mkdir "$custom"
+  ln -s "${PYENV_ROOT}/shims/kill-all-humans" "${custom}/"
+
+  PATH="${PYENV_ROOT}/shims/:${PYENV_ROOT}/./shims:${custom}/:$PATH" \
+    PYENV_VERSION=system run pyenv-which kill-all-humans
+  assert_success "${PYENV_TEST_DIR}/bin/kill-all-humans"
+}
+
+@test "finds an executable named like a shell builtin, keyword or function for system version" {
+  greet() { :; }
+  export -f greet
+
+  for name in echo time greet; do
+    create_path_executable "$name"
+    PYENV_VERSION=system run pyenv-which "$name"
+    assert_success "${PYENV_TEST_DIR}/bin/$name"
+  done
+}
+
 @test "doesn't include current directory in PATH search" {
   bats_require_minimum_version 1.5.0
   create_executable "$PYENV_TEST_DIR" kill-all-humans
