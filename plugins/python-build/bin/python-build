@@ -2278,15 +2278,20 @@ use_macports_ncurses() {
 }
 
 prefer_openssl11() {
+  if [ -z "${PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA:-}" ]; then
+    _PYTHON_BUILD_OPENSSL_MIN_VERSION=10100
+  fi
   PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA="${PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA:-openssl@1.1 openssl@3 openssl@3.5 openssl@3.0}"
   export PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA
 
   PYTHON_BUILD_MACPORTS_OPENSSL_FORMULA="${PYTHON_BUILD_MACPORTS_OPENSSL_FORMULA:-openssl11 openssl3}"
   export PYTHON_BUILD_MACPORTS_OPENSSL_FORMULA
-
 }
 
 prefer_openssl3() {
+  if [ -z "${PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA:-}" ]; then
+    _PYTHON_BUILD_OPENSSL_MIN_VERSION=10101
+  fi
   PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA="${PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA:-openssl@3 openssl@3.5 openssl@3.0 openssl@1.1}"
   export PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA
 
@@ -2295,6 +2300,9 @@ prefer_openssl3() {
 }
 
 prefer_openssl3_to_4() {
+  if [ -z "${PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA:-}" ]; then
+    _PYTHON_BUILD_OPENSSL_MIN_VERSION=10101
+  fi
   PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA="${PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA:-openssl@3 openssl@3.5 openssl@3.0 openssl@4 openssl@1.1}"
   export PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA
 
@@ -2303,6 +2311,9 @@ prefer_openssl3_to_4() {
 }
 
 require_openssl3() {
+  if [ -z "${PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA:-}" ]; then
+    _PYTHON_BUILD_OPENSSL_MIN_VERSION=30000
+  fi
   PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA="${PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA:-openssl@3 openssl@3.5 openssl@3.0}"
   export PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA
 
@@ -2330,17 +2341,298 @@ configured_with_openssl() {
   flags_match configure_opts '--with-openssl' '--with-openssl=*'
 }
 
+parse_openssl_header() {
+  local header="${1:-}"
+  [ -r "$header" ] || return 1
+
+  local line macro rest cr=$'\r'
+  local major="" minor="" patch="" ver_str="" ver_text="" ver_num="" is_libressl=""
+  local re_def='^[[:space:]]*#[[:space:]]*define[[:space:]]+(LIBRESSL_VERSION_NUMBER|LIBRESSL_VERSION_TEXT|OPENSSL_VERSION_MAJOR|OPENSSL_VERSION_MINOR|OPENSSL_VERSION_PATCH|OPENSSL_VERSION_STR|OPENSSL_VERSION_TEXT|OPENSSL_VERSION_NUMBER)[[:space:]]+(.*)$'
+  local re_uint='^([0-9]+)'
+  local re_hex='^0[xX]([0-9a-fA-F]{1,8})([uUlL]*([[:space:]]|/\*|//|$))'
+  local re_str='^"([^"]+)"'
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%"$cr"}"
+    if [[ $line =~ $re_def ]]; then
+      macro="${BASH_REMATCH[1]}"
+      rest="${BASH_REMATCH[2]}"
+      case "$macro" in
+        LIBRESSL_VERSION_NUMBER | LIBRESSL_VERSION_TEXT )
+          is_libressl=1
+          ;;
+        OPENSSL_VERSION_MAJOR )
+          if [[ $rest =~ $re_uint ]]; then
+            major="${BASH_REMATCH[1]}"
+          fi
+          ;;
+        OPENSSL_VERSION_MINOR )
+          if [[ $rest =~ $re_uint ]]; then
+            minor="${BASH_REMATCH[1]}"
+          fi
+          ;;
+        OPENSSL_VERSION_PATCH )
+          if [[ $rest =~ $re_uint ]]; then
+            patch="${BASH_REMATCH[1]}"
+          fi
+          ;;
+        OPENSSL_VERSION_STR )
+          if [[ $rest =~ $re_str ]]; then
+            ver_str="${BASH_REMATCH[1]}"
+          fi
+          ;;
+        OPENSSL_VERSION_TEXT )
+          if [[ $rest =~ $re_str ]]; then
+            ver_text="${BASH_REMATCH[1]}"
+            if [[ $ver_text == *LibreSSL* ]]; then
+              is_libressl=1
+            fi
+          elif [[ $rest == LIBRESSL_VERSION_TEXT* ]]; then
+            is_libressl=1
+          fi
+          ;;
+        OPENSSL_VERSION_NUMBER )
+          if [[ $rest =~ $re_hex ]]; then
+            ver_num="0x${BASH_REMATCH[1]}"
+          fi
+          ;;
+      esac
+    fi
+  done < "$header"
+
+  if [ -n "$is_libressl" ]; then
+    echo "LibreSSL"
+    return 0
+  fi
+  if [ -n "$major" ] && [ -n "$minor" ]; then
+    echo "${major}.${minor}.${patch:-0}"
+    return 0
+  fi
+  if [ -n "$ver_str" ]; then
+    echo "$ver_str"
+    return 0
+  fi
+  if [ -n "$ver_num" ]; then
+    local num=$(( ver_num ))
+    major=$(( (num >> 28) & 15 ))
+    minor=$(( (num >> 20) & 255 ))
+    if [ "$major" -ge 3 ]; then
+      patch=$(( (num >> 4) & 255 ))
+    else
+      patch=$(( (num >> 12) & 255 ))
+    fi
+    echo "${major}.${minor}.${patch}"
+    return 0
+  fi
+  if [[ "$ver_text" == "OpenSSL "* ]]; then
+    ver_text="${ver_text#OpenSSL }"
+    echo "${ver_text%%[[:space:]]*}"
+    return 0
+  fi
+  return 1
+}
+
+detect_system_openssl_version() {
+  local -a include_dirs=()
+  local -a flag_sources=()
+  local -a configure_opts=()
+  local -a flags=()
+  local arg src flag dir i version pc_includedir
+
+  # Check explicit compiler include paths first so user CPPFLAGS/CFLAGS
+  # take precedence over system pkg-config and standard include directories.
+  if [ -n "${CPPFLAGS:-}" ]; then
+    flag_sources[${#flag_sources[@]}]="$CPPFLAGS"
+  fi
+  if [ -n "${PYTHON_CPPFLAGS:-}" ]; then
+    flag_sources[${#flag_sources[@]}]="$PYTHON_CPPFLAGS"
+  fi
+  if [ -n "${CFLAGS:-}" ]; then
+    flag_sources[${#flag_sources[@]}]="$CFLAGS"
+  fi
+  if [ -n "${PYTHON_CFLAGS:-}" ]; then
+    flag_sources[${#flag_sources[@]}]="$PYTHON_CFLAGS"
+  fi
+  if collect_configure_opts configure_opts PYTHON; then
+    for arg in ${configure_opts[@]+"${configure_opts[@]}"}; do
+      if [[ "$arg" == "CPPFLAGS="* ]]; then
+        flag_sources[${#flag_sources[@]}]="${arg#CPPFLAGS=}"
+      elif [[ "$arg" == "CFLAGS="* ]]; then
+        flag_sources[${#flag_sources[@]}]="${arg#CFLAGS=}"
+      fi
+    done
+  fi
+
+  for src in ${flag_sources[@]+"${flag_sources[@]}"}; do
+    parse_flags flags "$src" || continue
+    i=0
+    while [ "$i" -lt "${#flags[@]}" ]; do
+      flag="${flags[$i]}"
+      i=$((i + 1))
+      dir=""
+      if [ "$flag" = "-I" ] || [ "$flag" = "-isystem" ]; then
+        if [ "$i" -lt "${#flags[@]}" ]; then
+          dir="${flags[$i]}"
+          i=$((i + 1))
+        fi
+      elif [[ "$flag" == "-I"* ]]; then
+        dir="${flag#-I}"
+      elif [[ "$flag" == "-isystem"* ]]; then
+        dir="${flag#-isystem}"
+      fi
+      if [ -n "$dir" ] && [ -r "${dir%/}/openssl/opensslv.h" ]; then
+        version="$(parse_openssl_header "${dir%/}/openssl/opensslv.h" || true)"
+        if [ -n "$version" ]; then
+          echo "$version"
+          return 0
+        fi
+      fi
+    done
+  done
+
+  # Query pkg-config (honors PKG_CONFIG_PATH and PKG_CONFIG_LIBDIR).
+  if command -v pkg-config >/dev/null 2>&1; then
+    version="$(pkg-config --modversion openssl 2>/dev/null || true)"
+    if [ -n "$version" ]; then
+      if [[ "$version" == *LibreSSL* ]]; then
+        echo "LibreSSL"
+        return 0
+      fi
+      pc_includedir="$(pkg-config --variable=includedir openssl 2>/dev/null || true)"
+      if [ -n "$pc_includedir" ] && [ -r "${pc_includedir%/}/openssl/opensslv.h" ]; then
+        if [ "$(parse_openssl_header "${pc_includedir%/}/openssl/opensslv.h" || true)" = "LibreSSL" ]; then
+          echo "LibreSSL"
+          return 0
+        fi
+      fi
+      echo "$version"
+      return 0
+    fi
+  fi
+
+  # Fall back to CPATH, C_INCLUDE_PATH, and standard system include paths.
+  local path_var
+  local -a path_dirs=()
+  for path_var in "${CPATH:-}" "${C_INCLUDE_PATH:-}"; do
+    if [ -n "$path_var" ]; then
+      IFS=: read -r -a path_dirs <<< "$path_var"
+      for dir in ${path_dirs[@]+"${path_dirs[@]}"}; do
+        if [ -n "$dir" ]; then
+          include_dirs[${#include_dirs[@]}]="$dir"
+        fi
+      done
+    fi
+  done
+  include_dirs[${#include_dirs[@]}]="/usr/local/include"
+  include_dirs[${#include_dirs[@]}]="/usr/include"
+
+  for dir in ${include_dirs[@]+"${include_dirs[@]}"}; do
+    if [ -r "${dir%/}/openssl/opensslv.h" ]; then
+      version="$(parse_openssl_header "${dir%/}/openssl/opensslv.h" || true)"
+      if [ -n "$version" ]; then
+        echo "$version"
+        return 0
+      fi
+    fi
+  done
+
+  return 1
+}
+
+openssl_version_compatible() {
+  local version_str="${1:-}"
+  [ -n "$version_str" ] || return 1
+  if [[ "$version_str" == *LibreSSL* ]]; then
+    return 1
+  fi
+
+  local ver_num
+  ver_num="$(openssl_version "$version_str" || true)"
+  [ -n "$ver_num" ] || return 1
+
+  # OpenSSL < 1.0.0 (e.g. 0.9.8) is always considered broken.
+  if [ "$ver_num" -lt 10000 ]; then
+    return 1
+  fi
+
+  if [ -n "${_PYTHON_BUILD_OPENSSL_MIN_VERSION:-}" ] && [ "$ver_num" -lt "$_PYTHON_BUILD_OPENSSL_MIN_VERSION" ]; then
+    return 1
+  fi
+
+  local formulas="${PYTHON_BUILD_HOMEBREW_OPENSSL_FORMULA:-}"
+  if [ -z "$formulas" ]; then
+    # Definitions that bundle openssl-1.0.* without calling prefer_openssl*
+    # (e.g. CPython 2.6-2.7.13, 3.0-3.5.2) only support OpenSSL 1.0.x.
+    if [[ "${package_name:-}" == openssl-1.0.* ]]; then
+      formulas="openssl@1.0"
+    else
+      return 0
+    fi
+  fi
+
+  local -a formula_list=()
+  parse_flags formula_list "$formulas" || return 1
+  local formula spec re_spec major minor patch min_ver max_ver
+  re_spec='^([0-9]+)(\.([0-9]+)(\.([0-9]+))?)?$'
+  for formula in ${formula_list[@]+"${formula_list[@]}"}; do
+    if [ "$formula" = "openssl" ]; then
+      return 0
+    elif [[ "$formula" == openssl@* ]]; then
+      spec="${formula#openssl@}"
+      if [[ $spec =~ $re_spec ]]; then
+        major="${BASH_REMATCH[1]}"
+        minor="${BASH_REMATCH[3]:-}"
+        patch="${BASH_REMATCH[5]:-}"
+        if [ -n "$patch" ]; then
+          min_ver=$(( 10#$major * 10000 + 10#$minor * 100 + 10#$patch ))
+          max_ver=$(( 10#$major * 10000 + (10#$minor + 1) * 100 ))
+        elif [ -n "$minor" ]; then
+          min_ver=$(( 10#$major * 10000 + 10#$minor * 100 ))
+          max_ver=$(( 10#$major * 10000 + (10#$minor + 1) * 100 ))
+        else
+          min_ver=$(( 10#$major * 10000 ))
+          max_ver=$(( (10#$major + 1) * 10000 ))
+        fi
+        if [ "$ver_num" -ge "$min_ver" ] && [ "$ver_num" -lt "$max_ver" ]; then
+          return 0
+        fi
+      fi
+    fi
+  done
+
+  return 1
+}
+
 has_broken_mac_openssl() {
-  is_mac || return 1
   configured_with_openssl && return 1
-  local openssl_version="$(/usr/bin/openssl version 2>/dev/null || true)"
-  if [[ $openssl_version = "OpenSSL 0.9.8"?* || $openssl_version = "LibreSSL"* ]]; then
-    if can_use_homebrew; then
-      use_homebrew_openssl && return 1
+
+  local sys_version=""
+  if is_mac; then
+    local openssl_version="$(/usr/bin/openssl version 2>/dev/null || true)"
+    if [[ $openssl_version = "OpenSSL "* ]]; then
+      sys_version="${openssl_version#OpenSSL }"
+      sys_version="${sys_version%%[[:space:]]*}"
+    elif [[ $openssl_version = "LibreSSL"* ]]; then
+      sys_version="LibreSSL"
     fi
-    if can_use_macports; then
-      use_macports_openssl && return 1
+    if [ -n "$sys_version" ] && openssl_version_compatible "$sys_version"; then
+      return 1
     fi
+    if can_use_homebrew && use_homebrew_openssl; then
+      return 1
+    fi
+    if can_use_macports && use_macports_openssl; then
+      return 1
+    fi
+    return 0
+  fi
+
+  sys_version="$(detect_system_openssl_version || true)"
+  if [ -n "$sys_version" ] && openssl_version_compatible "$sys_version"; then
+    return 1
+  fi
+  if can_use_homebrew && use_homebrew_openssl; then
+    return 1
   fi
   return 0
 }
@@ -2404,6 +2696,81 @@ use_macports_openssl() {
   return 1
 }
 
+configure_bundled_openssl_certs() {
+  local openssldir="${1:?}"
+  while [[ "$openssldir" == */ && "$openssldir" != "/" ]]; do
+    openssldir="${openssldir%/}"
+  done
+  mkdir -p "$openssldir"
+
+  if is_mac; then
+    # Extract root certs from the system keychain in .pem format.
+    local pem_file="$openssldir/cert.pem"
+    security find-certificate -a -p /Library/Keychains/System.keychain > "$pem_file"
+    security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain >> "$pem_file"
+    return 0
+  fi
+
+  # On non-macOS systems, link the system CA trust store into OPENSSLDIR
+  # (unless already populated) so HTTPS verification works out of the box
+  # and tracks OS CA certificate updates.
+  local sys_openssldir=""
+  if command -v openssl >/dev/null 2>&1; then
+    local dir_out dq='"'
+    dir_out="$(openssl version -d 2>/dev/null || true)"
+    if [[ "$dir_out" == *"$dq"*"$dq"* ]]; then
+      sys_openssldir="${dir_out#*"$dq"}"
+      sys_openssldir="${sys_openssldir%%"$dq"*}"
+      while [[ "$sys_openssldir" == */ && "$sys_openssldir" != "/" ]]; do
+        sys_openssldir="${sys_openssldir%/}"
+      done
+    fi
+  fi
+
+  local ca_bundle="" candidate
+  for candidate in \
+    "${sys_openssldir:+${sys_openssldir}/cert.pem}" \
+    /etc/ssl/certs/ca-certificates.crt \
+    /etc/pki/tls/certs/ca-bundle.crt \
+    /etc/pki/tls/cert.pem \
+    /etc/ssl/ca-bundle.pem \
+    /etc/ssl/cert.pem \
+    /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
+    /usr/local/share/certs/ca-root-nss.crt
+  do
+    if [ -n "$candidate" ] && [ -f "$candidate" ] && [ -r "$candidate" ]; then
+      ca_bundle="$candidate"
+      break
+    fi
+  done
+
+  if [ -n "$ca_bundle" ] && [ "$ca_bundle" != "$openssldir/cert.pem" ] && [ ! -e "$openssldir/cert.pem" ]; then
+    ln -sf "$ca_bundle" "$openssldir/cert.pem" || true
+  fi
+
+  local ca_dir=""
+  for candidate in \
+    "${sys_openssldir:+${sys_openssldir}/certs}" \
+    /etc/ssl/certs \
+    /etc/pki/tls/certs
+  do
+    if [ -n "$candidate" ] && [ -d "$candidate" ] && [ -r "$candidate" ]; then
+      ca_dir="$candidate"
+      break
+    fi
+  done
+
+  if [ -n "$ca_dir" ] && [ "$ca_dir" != "$openssldir/certs" ] && ! [ "$ca_dir" -ef "$openssldir/certs" ]; then
+    # OpenSSL `make install` creates an empty certs/ directory; replace it with
+    # a symlink to the system CA directory when empty or absent.
+    rmdir "$openssldir/certs" 2>/dev/null || true
+    if [ ! -e "$openssldir/certs" ] && [ ! -L "$openssldir/certs" ]; then
+      ln -s "$ca_dir" "$openssldir/certs" || true
+    fi
+  fi
+  return 0
+}
+
 build_package_mac_openssl() {
   # Install to a subdirectory since we don't want shims for bin/openssl.
   OPENSSL_PREFIX_PATH="${PREFIX_PATH}/openssl"
@@ -2411,58 +2778,84 @@ build_package_mac_openssl() {
   # Put openssl.conf, certs, etc in ~/.pyenv/versions/*/openssl/ssl
   OPENSSLDIR="${OPENSSLDIR:-$OPENSSL_PREFIX_PATH/ssl}"
 
+  if is_mac; then
+    # Hint OpenSSL that we prefer a 64-bit build.
+    export KERNEL_BITS="64"
+  fi
+  OPENSSL_CONFIGURE="${OPENSSL_CONFIGURE:-./config}"
+
+  local nokerberos="" notests="" extra_no_features="" no_multilib_suffix=""
+  if [[ "$1" == openssl-1.0.* ]]; then
+    nokerberos=1
+  fi
+
+  local pkg_ver
+  pkg_ver="$(openssl_version "$1" || true)"
+  if [ -n "$pkg_ver" ]; then
+    # switches introduced in OpenSSL 1.1.1
+    if [ "$pkg_ver" -ge 10101 ]; then
+      notests=1
+    fi
+
+    # switches introduced in OpenSSL 3.2
+    if [ "$pkg_ver" -ge 30200 ]; then
+      extra_no_features=1
+    fi
+
+    # Since 3.0.0 (https://github.com/openssl/openssl/commit/74b7f339aa58af57c0e71b7efca66e6f2db5ae2e),
+    # OpenSSL source build unconditionally puts libraries into "lib<hardcoded_multilib_suffix>"
+    # which there's no way to reliably find out (https://github.com/openssl/openssl/discussions/32044)
+    if [ "$pkg_ver" -ge 30000 ]; then
+      no_multilib_suffix=1
+    fi
+  fi
+
+  local openssl_rpath=""
+  if ! is_mac; then
+    openssl_rpath="-Wl,-rpath,${OPENSSL_PREFIX_PATH}/lib"
+  fi
+
+  # Compile a shared lib with zlib dynamically linked.
+  package_option openssl configure --openssldir="$OPENSSLDIR" ${no_multilib_suffix:+--libdir=lib} zlib-dynamic no-ssl3 shared ${nokerberos:+no-ssl2 no-krb5} ${extra_no_features:+no-docs no-apps} ${notests:+no-tests} ${openssl_rpath:+"$openssl_rpath"}
+
+  build_package_standard "$@"
+
+  configure_bundled_openssl_certs "$OPENSSLDIR"
+
   # Tell Python to use this openssl for its extension.
   if [[ -n "${PYTHON_BUILD_CONFIGURE_WITH_OPENSSL:-}" ]]; then
     # configure script of newer CPython versions support `--with-openssl`
     # https://bugs.python.org/issue21541
     package_option python configure --with-openssl="${OPENSSL_PREFIX_PATH}"
-  else
-    prepend_flags CPPFLAGS "-I${OPENSSL_PREFIX_PATH}/include"
-    prepend_flags LDFLAGS "-L${OPENSSL_PREFIX_PATH}/lib"
   fi
+  if [[ -n "${PYTHON_BUILD_CONFIGURE_WITH_OPENSSL_RPATH:-}" ]]; then
+    package_option python configure --with-openssl-rpath="${OPENSSL_PREFIX_PATH}/lib"
+  fi
+  prepend_flags CPPFLAGS "-I${OPENSSL_PREFIX_PATH}/include"
+  prepend_flags LDFLAGS "-L${OPENSSL_PREFIX_PATH}/lib" "-Wl,-rpath,${OPENSSL_PREFIX_PATH}/lib"
 
   # Make sure pkg-config finds our build first.
   export PKG_CONFIG_PATH="${OPENSSL_PREFIX_PATH}/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-
-  # Hint OpenSSL that we prefer a 64-bit build.
-  export KERNEL_BITS="64"
-  OPENSSL_CONFIGURE="${OPENSSL_CONFIGURE:-./config}"
-
-  local nokerberos
-  [[ "$1" != openssl-1.0.* ]] || nokerberos=1
-
-  # switches introduced in OpenSSL 1.1.1
-  local notests
-  [[ $(openssl_version $1) -ge 10101 ]] && notests=1
-
-  # switches introduced in OpenSSL 3.2
-  local extra_no_features
-  [[ $(openssl_version $1) -ge 30200 ]] && extra_no_features=1
-
-  # Since 3.0.0 (https://github.com/openssl/openssl/commit/74b7f339aa58af57c0e71b7efca66e6f2db5ae2e),
-  # OpenSSL source build unconditionally puts libraries into "lib<hardcoded_multilib_suffix>"
-  # which there's no way to reliably find out (https://github.com/openssl/openssl/discussions/32044)
-  [[ $(openssl_version $1) -ge 30000 ]] && no_multilib_suffix=1
-
-  # Compile a shared lib with zlib dynamically linked.
-  package_option openssl configure --openssldir="$OPENSSLDIR" ${no_multilib_suffix:+--libdir=lib} zlib-dynamic no-ssl3 shared ${nokerberos:+no-ssl2 no-krb5} ${extra_no_features:+no-docs no-apps} ${notests:+no-tests}
-
-  build_package_standard "$@"
-
-  # Extract root certs from the system keychain in .pem format and rehash.
-  local pem_file="$OPENSSLDIR/cert.pem"
-  security find-certificate -a -p /Library/Keychains/System.keychain > "$pem_file"
-  security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain >> "$pem_file"
 }
 
 # openssl-1.0.1k  -> 10001
-# openssl-3.2.1  -> 30201
+# openssl-3.2.1   -> 30201
+# 1.1.1w          -> 10101
 openssl_version() {
-  local -a ver
-  IFS=- ver=( ${1:?} )
-  IFS=. ver=( ${ver[1]} )
-  [[ ${ver[2]} =~ ^([[:digit:]]+)[[:alpha:]]$ ]] && ver[2]="${BASH_REMATCH[1]}"
-  echo $(( ${ver[0]}*10000 + ${ver[1]}*100 + ${ver[2]} ))
+  local raw="${1:-}"
+  raw="${raw#openssl-}"
+  raw="${raw#OpenSSL }"
+  raw="${raw%%[-+]*}"
+  raw="${raw%%[[:space:]]*}"
+  local re_ver='^([0-9]+)(\.([0-9]+)(\.([0-9]+))?)?(\.[0-9]+)*[a-zA-Z]*$'
+  if [[ $raw =~ $re_ver ]]; then
+    local major="${BASH_REMATCH[1]}"
+    local minor="${BASH_REMATCH[3]:-0}"
+    local patch="${BASH_REMATCH[5]:-0}"
+    echo $(( 10#$major * 10000 + 10#$minor * 100 + 10#$patch ))
+    return 0
+  fi
+  return 1
 }
 
 # Post-install check that the openssl extension was built.
