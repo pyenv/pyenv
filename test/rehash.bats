@@ -350,8 +350,13 @@ SH
 @test "sh-rehash in bash" {
   create_alt_executable_in_version "3.4" "python"
   PYENV_SHELL=bash run pyenv-sh-rehash
-  assert_success "command pyenv rehash
-hash -r 2>/dev/null || true"
+  assert_success "command pyenv rehash && if [ -o hashall ]; then hash -r; fi"
+}
+
+@test "sh-rehash in zsh" {
+  create_alt_executable_in_version "3.4" "python"
+  PYENV_SHELL=zsh run pyenv-sh-rehash
+  assert_success "command pyenv rehash && hash -r"
 }
 
 @test "sh-rehash in bash (integration)" {
@@ -359,6 +364,22 @@ hash -r 2>/dev/null || true"
   PYENV_SHELL=bash run eval "$(pyenv-sh-rehash)"
   assert_success
   assert [ -x "${PYENV_ROOT}/shims/python" ]
+}
+
+@test "sh-rehash in bash with hashing disabled (integration)" {
+  create_alt_executable_in_version "3.4" "python"
+  PYENV_SHELL=bash run "$BASH" -c 'set +h; eval "$(pyenv-sh-rehash)"'
+  assert_success ""
+  assert [ -x "${PYENV_ROOT}/shims/python" ]
+}
+
+@test "sh-rehash in bash returns failure if rehash fails (integration)" {
+  mkdir -p "${PYENV_ROOT}/shims"
+  chmod -w "${PYENV_ROOT}/shims"
+  skip_if_nonposix_security -w "${PYENV_ROOT}/shims"
+
+  PYENV_SHELL=bash run eval "$(pyenv-sh-rehash)"
+  assert_failure "pyenv: cannot rehash: ${PYENV_ROOT}/shims isn't writable"
 }
 
 @test "sh-rehash in fish" {
