@@ -3,6 +3,8 @@ import io
 import json
 import os
 import pathlib
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -333,3 +335,167 @@ class OpenSSLTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No OpenSSL 3.x release found"):
             add_cpython.OpenSSLVersionsDirectory().get_store_latest_release(3)
         self.assertEqual([r.url for r in self.requests], [self.API_URL])
+
+
+class AvailableVersionsTests(unittest.TestCase):
+    def test_empty_staging_directory_is_skipped(self):
+        directory = add_cpython.CPythonAvailableVersionsDirectory(requests.Session())
+        staging = Version("3.15.0")
+        ready = Version("3.14.12")
+        staging_url = "https://www.python.org/ftp/python/3.15.0/"
+        ready_url = "https://www.python.org/ftp/python/3.14.12/"
+        directory.append(add_cpython._CPythonAvailableVersionInfo(staging, staging_url))
+        directory.append(add_cpython._CPythonAvailableVersionInfo(ready, ready_url))
+
+        entries = {
+            staging_url: [],
+            ready_url: [
+                ("Python-3.14.12.tar.xz", f"{ready_url}Python-3.14.12.tar.xz"),
+                ("Python-3.14.12.tgz", f"{ready_url}Python-3.14.12.tgz"),
+            ],
+        }
+        with patch.object(
+            add_cpython.DownloadPage,
+            "enum_download_entries",
+            side_effect=lambda url, *args, **kwargs: iter(entries[url]),
+        ):
+            with self.assertLogs(add_cpython.logger, level="WARNING") as logs:
+                directory.get_store_available_source_downloads(staging, refine_mode=True)
+            directory.get_store_available_source_downloads(ready, refine_mode=True)
+
+        self.assertNotIn(staging, directory)
+        self.assertIn(ready, directory)
+        self.assertEqual(set(directory[ready].downloads.keys()), {"tar.xz", "tgz"})
+        self.assertTrue(any("3.15.0" in msg for msg in logs.output))
+
+    def test_prerelease_directory_refines_to_latest(self):
+        directory = add_cpython.CPythonAvailableVersionsDirectory(requests.Session())
+        release = Version("3.16.0")
+        url = "https://www.python.org/ftp/python/3.16.0/"
+        directory.append(add_cpython._CPythonAvailableVersionInfo(release, url))
+
+        with patch.object(
+            add_cpython.DownloadPage,
+            "enum_download_entries",
+            return_value=iter([
+                ("Python-3.16.0a1.tar.xz", f"{url}Python-3.16.0a1.tar.xz"),
+                ("Python-3.16.0a2.tar.xz", f"{url}Python-3.16.0a2.tar.xz"),
+            ]),
+        ):
+            directory.get_store_available_source_downloads(release, refine_mode=True)
+
+        self.assertNotIn(release, directory)
+        self.assertIn(Version("3.16.0a2"), directory)
+
+
+class ExistingScriptsTests(unittest.TestCase):
+    def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.out_dir = pathlib.Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.stack.enter_context(patch.object(add_cpython, "OUT_DIR", self.out_dir))
+
+    def test_multi_digit_prereleases_and_literal_dot(self):
+        for name in (
+            "3.16.0a9",
+            "3.16.0a10",
+            "3.16.0a10t",
+            "3.15.0b10",
+            "3.15.0b10t",
+            "3.16.0rc10",
+            "3.16.0rc10t",
+            "3.16x0",
+            "3.16-dev",
+            "3.16t-dev",
+        ):
+            (self.out_dir / name).write_text("# stub\n", encoding="utf-8")
+
+        directory = add_cpython.CPythonExistingScriptsDirectory()
+        with patch.object(add_cpython.logger, "error") as log_error:
+            directory.populate()
+
+        log_error.assert_not_called()
+        self.assertEqual(
+            set(directory.keys()),
+            {
+                Version("3.16.0a9"),
+                Version("3.16.0a10"),
+                Version("3.15.0b10"),
+                Version("3.16.0rc10"),
+            },
+        )
+        self.assertEqual(
+            directory.pick_previous_version(Version("3.16.0a11")).version,
+            Version("3.16.0a10"),
+        )
+        t_match = re.match(directory._filename_pattern, "3.16.0a10t")
+        self.assertIsNotNone(t_match)
+        self.assertEqual(t_match.group(5), "t")
+        self.assertIsNone(re.match(directory._filename_pattern, "3.16x0"))
+
+
+class PatchHandlingTests(unittest.TestCase):
+    def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.out_dir = pathlib.Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.stack.enter_context(patch.object(add_cpython, "OUT_DIR", self.out_dir))
+
+    def test_dependency_only_patch_directory_copy(self):
+        dep_patch = self.out_dir / "patches" / "3.12.15" / "openssl-3.6.5" / "fix.patch"
+        dep_patch.parent.mkdir(parents=True)
+        dep_patch.write_text("patch-content\n", encoding="utf-8")
+
+        add_cpython.handle_version_patches(
+            Version("3.12.16"), Version("3.12.15"), is_prerelease_upgrade=False
+        )
+
+        copied = self.out_dir / "patches" / "3.12.16" / "openssl-3.6.5" / "fix.patch"
+        self.assertEqual(copied.read_text(encoding="utf-8"), "patch-content\n")
+        self.assertFalse((self.out_dir / "patches" / "3.12.16" / "Python-3.12.16").exists())
+
+    def test_dependency_only_patch_directory_prerelease_upgrade(self):
+        dep_patch = self.out_dir / "patches" / "3.12.16rc1" / "openssl-3.6.5" / "fix.patch"
+        dep_patch.parent.mkdir(parents=True)
+        dep_patch.write_text("patch-content\n", encoding="utf-8")
+
+        calls = []
+
+        def fake_git_mv(cmd):
+            calls.append(cmd)
+            self.assertEqual(cmd[:4], ("git", "-C", self.out_dir, "mv"))
+            shutil.move(str(self.out_dir / cmd[4]), str(self.out_dir / cmd[5]))
+
+        with patch.object(subprocess, "check_call", side_effect=fake_git_mv):
+            add_cpython.handle_version_patches(
+                Version("3.12.16"), Version("3.12.16rc1"), is_prerelease_upgrade=True
+            )
+
+        self.assertEqual(
+            calls,
+            [("git", "-C", self.out_dir, "mv", "patches/3.12.16rc1", "patches/3.12.16")],
+        )
+        moved = self.out_dir / "patches" / "3.12.16" / "openssl-3.6.5" / "fix.patch"
+        self.assertEqual(moved.read_text(encoding="utf-8"), "patch-content\n")
+
+    def test_python_and_dependency_patch_directory_copy(self):
+        py_patch = self.out_dir / "patches" / "3.12.15" / "Python-3.12.15" / "py.patch"
+        dep_patch = self.out_dir / "patches" / "3.12.15" / "openssl-3.6.5" / "fix.patch"
+        py_patch.parent.mkdir(parents=True)
+        dep_patch.parent.mkdir(parents=True)
+        py_patch.write_text("py-patch\n", encoding="utf-8")
+        dep_patch.write_text("dep-patch\n", encoding="utf-8")
+
+        add_cpython.handle_version_patches(
+            Version("3.12.16"), Version("3.12.15"), is_prerelease_upgrade=False
+        )
+
+        self.assertEqual(
+            (self.out_dir / "patches" / "3.12.16" / "Python-3.12.16" / "py.patch").read_text(encoding="utf-8"),
+            "py-patch\n",
+        )
+        self.assertEqual(
+            (self.out_dir / "patches" / "3.12.16" / "openssl-3.6.5" / "fix.patch").read_text(encoding="utf-8"),
+            "dep-patch\n",
+        )
+        self.assertFalse((self.out_dir / "patches" / "3.12.16" / "Python-3.12.15").exists())

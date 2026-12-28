@@ -253,14 +253,15 @@ def handle_version_patches(
     # in case there are patches for dependency packages as well
     previous_package_patches = new_patches / f"Python-{previous_version}"
     new_package_patches = new_patches / f"Python-{version}"
-    if is_prerelease_upgrade:
-        subprocess.check_call((
-            "git", "-C", OUT_DIR, "mv",
-            f"patches/{version}/Python-{previous_version}",
-            f"patches/{version}/Python-{version}",
-        ))
-    else:
-        previous_package_patches.rename(new_package_patches)
+    if previous_package_patches.exists():
+        if is_prerelease_upgrade:
+            subprocess.check_call((
+                "git", "-C", OUT_DIR, "mv",
+                f"patches/{version}/Python-{previous_version}",
+                f"patches/{version}/Python-{version}",
+            ))
+        else:
+            previous_package_patches.rename(new_package_patches)
 
     if uses_t_thunks(previous_version) and is_prerelease_upgrade:
         (patches_dir / f"{previous_version}t").unlink(missing_ok=True)
@@ -565,6 +566,12 @@ class CPythonAvailableVersionsDirectory(KeyedList[_CPythonAvailableVersionInfo, 
         # 'cuz we first call the function in refine mode.
         # Decide what's best to do if it starts to after a logic change.
         if not exact_download_found and refine_mode:
+            if not additional_versions_found:
+                logger.warning(
+                    f"Skipping {version}: no source downloads found at {entry.download_page_url}"
+                )
+                del self[version]
+                return
             actual_version = max(additional_versions_found.keys())
             logger.debug(f"Refining available version {version} to {actual_version}")
             del self[version]
@@ -581,7 +588,7 @@ class _CPythonExistingScriptInfo(typing.NamedTuple):
 
 class CPythonExistingScriptsDirectory(KeyedList[_CPythonExistingScriptInfo, packaging.version.Version]):
     key_field = "version"
-    _filename_pattern = r'^\d+\.\d+(?:(t?)(-\w+)|(.\d+((?:a|b|rc)\d)?(t?)))$'
+    _filename_pattern = r'^\d+\.\d+(?:(t?)(-\w+)|(\.\d+((?:a|b|rc)\d+)?(t?)))$'
 
     def populate(self):
         """
