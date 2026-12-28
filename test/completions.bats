@@ -32,6 +32,28 @@ hello
 OUT
 }
 
+@test "completes command arguments with nullglob (bash)" {
+  create_command "pyenv-hello" "#!$BASH
+# Provide pyenv completions
+if [[ \$1 = --complete ]]; then
+  shift
+  echo args:\$#
+  printf '%s\n' \"\$@\"
+fi"
+  run "$BASH" -c '
+    shopt -s nullglob
+    . "$_PYENV_INSTALL_PREFIX/completions/pyenv.bash"
+    COMP_WORDS=(pyenv hello happy "") COMP_CWORD=3
+    _pyenv
+    printf "%s\n" "${COMPREPLY[@]}"'
+  assert_success
+  assert_output <<OUT
+--help
+args:1
+happy
+OUT
+}
+
 @test "forwards extra arguments" {
   create_command "pyenv-hello" "#!$BASH
 # provide pyenv completions

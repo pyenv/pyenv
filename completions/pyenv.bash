@@ -6,8 +6,8 @@ _pyenv() {
     COMPREPLY=( $(compgen -W "$(pyenv commands)" -- "$word") )
   else
     local words=("${COMP_WORDS[@]}")
-    unset words[0]
-    unset words[$COMP_CWORD]
+    unset 'words[0]'
+    unset "words[$COMP_CWORD]"
     local completions=$(pyenv completions "${words[@]}")
     COMPREPLY=( $(compgen -W "$completions" -- "$word") )
   fi
