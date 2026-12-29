@@ -214,6 +214,46 @@ SH
   assert cmp "${PYENV_ROOT}/shims/aaa" "${PYENV_ROOT}/shims/python"
 }
 
+@test "the source hook leaves stdin alone when there are no lists" {
+  mkdir -p "$PYENV_HOOK_PATH/rehash/source.d"
+  cp "$_PYENV_INSTALL_PREFIX/pyenv.d/rehash/source.bash" "$PYENV_HOOK_PATH/rehash/"
+  create_hook rehash z-read.bash <<'SH'
+read -r line
+echo "$line"
+SH
+
+  run pyenv-rehash <<<"next"
+  assert_success "next"
+}
+
+@test "the source hook reads multiple lists, comments and a final unterminated pattern" {
+  mkdir -p "$PYENV_HOOK_PATH/rehash/source.d"
+  cp "$_PYENV_INSTALL_PREFIX/pyenv.d/rehash/source.bash" "$PYENV_HOOK_PATH/rehash/"
+  printf '  one|first  two|second # three\n\none|first\n' > "$PYENV_HOOK_PATH/rehash/source.d/a.list"
+  printf 'four|five' > "$PYENV_HOOK_PATH/rehash/source.d/b.list"
+  for name in one two three five; do
+    create_alt_executable_in_version "3.4" "$name"
+  done
+
+  run pyenv-rehash
+  assert_success ""
+  assert cmp "$PYENV_ROOT/shims/one" "$PYENV_ROOT/shims/two"
+  assert cmp "$PYENV_ROOT/shims/one" "$PYENV_ROOT/shims/five"
+  run cmp "$PYENV_ROOT/shims/one" "$PYENV_ROOT/shims/three"
+  assert_failure
+}
+
+@test "the source hook honors nocasematch from an earlier hook" {
+  create_hook rehash case.bash <<'SH'
+shopt -s nocasematch
+SH
+  export PYENV_HOOK_PATH="${PYENV_HOOK_PATH}:${_PYENV_INSTALL_PREFIX}/pyenv.d"
+  create_alt_executable_in_version "3.4" "ACTIVATE"
+  run pyenv-rehash
+  assert_success ""
+  assert grep -q 'BASH_SOURCE' "$PYENV_ROOT/shims/ACTIVATE"
+}
+
 @test "preserves sourceable shims from the built-in rehash hook" {
   export PYENV_HOOK_PATH="${_PYENV_INSTALL_PREFIX}/pyenv.d"
   export PYENV_VERSION=3.4
