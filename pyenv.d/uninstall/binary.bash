@@ -1,3 +1,11 @@
+# Unlike readlink, resolves a relative target from the link's directory
+link_target() {
+  local target
+  target="$(readlink "$1")"
+  [[ $target == /* ]] || target="${1%/*}/$target"
+  echo "$target"
+}
+
 find_binary_package() {
   local package path env
   [[ -L "$PREFIX" && -d "$PREFIX" ]] || return 0
@@ -24,7 +32,7 @@ find_binary_package() {
 remove_binary_link() {
   local link="$PYENV_ROOT/versions/$VERSION_NAME"
   # The link may also be left from an uninstall that failed to rehash
-  if [[ -L "$link" && ! -e "$link" && "$(dirname "$(readlink "$link")")" -ef "$PYENV_ROOT/binaries" ]]; then
+  if [[ -L "$link" && ! -e "$link" && "$(dirname "$(link_target "$link")")" -ef "$PYENV_ROOT/binaries" ]]; then
     rm "$link"
   fi
 }

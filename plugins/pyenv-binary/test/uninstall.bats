@@ -48,6 +48,15 @@ _setup() {
   assert [ ! -e "$package" ]
 }
 
+@test "removes a version linked with a relative path" {
+  ln -sfn ../binaries/3.14.7-ubuntu-24.04-x86_64 "$PYENV_ROOT/versions/3.14.7"
+
+  run pyenv-uninstall -f 3.14.7
+  assert_success "pyenv: 3.14.7 uninstalled"
+  assert [ ! -e "$package" ]
+  assert [ ! -L "$PYENV_ROOT/versions/3.14.7" ]
+}
+
 @test "uninstall -f cleans up a dangling binary link after a failed rehash" {
   create_stub pyenv-rehash 'exit 5'
   ln -s "$BATS_TEST_TMPDIR/missing" "$PYENV_ROOT/versions/external"
