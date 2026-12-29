@@ -52,6 +52,37 @@ pyenv: cannot rehash: couldn't acquire lock ${PYENV_ROOT}/shims/.pyenv-shim for 
   assert [ ! -e "${PYENV_ROOT}/shims/.pyenv-shim" ]
 }
 
+@test "removes the lockfile of a killed rehash without waiting" {
+  export PYENV_REHASH_TIMEOUT=0
+  create_alt_executable_in_version "3.4" "python"
+  create_hook rehash kill.bash <<<'if [[ -n ${KILL_REHASH:-} ]]; then kill -KILL $$; fi'
+
+  KILL_REHASH=1 run pyenv-rehash
+  assert_equal 137 "$status"
+  assert [ -e "${PYENV_ROOT}/shims/.pyenv-shim" ]
+
+  run pyenv-rehash
+  assert_success ""
+  assert [ -x "${PYENV_ROOT}/shims/python" ]
+  run ls -A "${PYENV_ROOT}/shims"
+  assert_success "python"
+}
+
+@test "respects the lockfile of a running process or another machine" {
+  export PYENV_REHASH_TIMEOUT=0
+  mkdir -p "${PYENV_ROOT}/shims"
+  bash -c 'exit 0' &
+  local dead_pid=$!
+  wait "$dead_pid"
+
+  for owner in "$$ $HOSTNAME" "$dead_pid not-$HOSTNAME"; do
+    echo "$owner" > "${PYENV_ROOT}/shims/.pyenv-shim"
+    run pyenv-rehash
+    assert_failure
+    assert_equal "$owner" "$(cat "${PYENV_ROOT}/shims/.pyenv-shim")"
+  done
+}
+
 @test "creates shims" {
   create_alt_executable_in_version "2.7" "python"
   create_alt_executable_in_version "2.7" "fab"

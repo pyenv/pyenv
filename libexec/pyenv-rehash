@@ -5,7 +5,8 @@ set -euo pipefail
 [ -n "${PYENV_DEBUG:-}" ] && set -x
 
 SHIM_PATH="${PYENV_ROOT}/shims"
-PROTOTYPE_SHIM_PATH="${SHIM_PATH}/.pyenv-shim"
+LOCK_PATH="${SHIM_PATH}/.pyenv-shim"
+PROTOTYPE_SHIM_PATH="${SHIM_PATH}/.pyenv-shim-prototype"
 
 # Create the shims directory if it doesn't already exist.
 mkdir -p "$SHIM_PATH"
@@ -13,14 +14,38 @@ mkdir -p "$SHIM_PATH"
 last_acquire_error=
 tested_for_other_write_errors=
 
+# A killed rehash leaves its lock file behind. The file has the PID of its owner,
+# so remove it right away if that process no longer exists.
+remove_abandoned_lock() {
+  local pid= host= claim_pid= claim_host= claim
+  [[ -f $LOCK_PATH ]] || return 0
+  { read -r pid host < "$LOCK_PATH"; } 2>/dev/null || return 0
+  # PYENV_ROOT may be shared with other machines
+  [[ -n $pid && $pid != *[!0-9]* && $host == "$HOSTNAME" ]] || return 0
+  # Other errors may mean that the process belongs to another user
+  [[ "$(LC_ALL=C; kill -0 "$pid" 2>&1)" == *"No such process"* ]] || return 0
+  # Another waiting rehash may have replaced the abandoned lock with its own by now.
+  # Only one process at a time can create this file, and only its creator
+  # removes a lock with this PID, so the lock can't change after the second check.
+  claim="${LOCK_PATH}.${pid}"
+  ( set -o noclobber; echo -n > "$claim" ) 2>/dev/null || return 0
+  { read -r claim_pid claim_host < "$LOCK_PATH"; } 2>/dev/null || true
+  if [[ $claim_pid == "$pid" && $claim_host == "$host" ]]; then
+    rm -f "$LOCK_PATH"
+  fi
+  rm -f "$claim"
+}
+
 acquire_lock() {
   local ret=
+  remove_abandoned_lock
   # An old lock file is presumed stale. We assume no healthy rehash takes this long.
   # The time is picked very small so that a killed rehash holds up new shell sessions
   # for as little as possible
-  find "$PROTOTYPE_SHIM_PATH" -mmin +2 -exec rm -f {} \; 2>/dev/null || true
+  find "$LOCK_PATH" -mmin +2 -exec rm -f {} \; 2>/dev/null || true
   set -o noclobber
-  last_acquire_error="$( { ( echo -n > "$PROTOTYPE_SHIM_PATH"; ) 2>&1 1>&3 3>&1-; } 3>&1)" \
+  # The lock file names its owner. A failed write must not look like a failed lock.
+  last_acquire_error="$( { ( { echo "$$ $HOSTNAME" 2>/dev/null || true; } > "$LOCK_PATH"; ) 2>&1 1>&3 3>&1-; } 3>&1)" \
     && trap release_lock EXIT \
     || {
       # Linux Landlock and MacOS Seatbelt sandbox subsystems return false information in access(),
@@ -43,12 +68,9 @@ acquire_lock() {
   [[ -z $ret ]]
 }
 
-remove_prototype_shim() {
-  rm -f "$PROTOTYPE_SHIM_PATH"
-}
-
 release_lock() {
-  remove_prototype_shim
+  # The pattern is for files that a rehash killed in remove_abandoned_lock left behind
+  rm -f "$PROTOTYPE_SHIM_PATH" "$LOCK_PATH".[0-9]* "$LOCK_PATH"
   trap - EXIT
 }
 
@@ -73,7 +95,7 @@ done
 if [ -z "${acquired}" ]; then
   if [[ -n "${tested_for_other_write_errors:-}" ]]; then
       echo "pyenv: cannot rehash: couldn't acquire lock"\
-        "$PROTOTYPE_SHIM_PATH for $PYENV_REHASH_TIMEOUT seconds. Last error message:" >&2
+        "$LOCK_PATH for $PYENV_REHASH_TIMEOUT seconds. Last error message:" >&2
       echo "$last_acquire_error" >&2
   fi
   exit 1
@@ -82,7 +104,7 @@ tested_for_other_write_errors=
 
 # The prototype shim file is a script that re-execs itself, passing
 # its filename and any arguments to `pyenv exec`. This file is copied
-# for every executable and then removed. It also serves as a lock.
+# for every executable and then removed.
 create_prototype_shim() {
   cat > "$PROTOTYPE_SHIM_PATH" <<SH
 #!/usr/bin/env bash
