@@ -12,18 +12,19 @@ _pyenv_cmd_sh_rehash() {
   # then tell the shell to empty its command lookup cache.
   case "$shell" in
   pwsh)
+    # no executable cache
     echo "& (get-command pyenv -commandtype application) rehash"
     ;;
-  *)
-    echo "command pyenv rehash"
-  esac
-
-  case "$shell" in
-  fish | pwsh )
+  fish )
     # no executable cache
+    echo "command pyenv rehash"
+    ;;
+  bash )
+    # `hash -r' fails if hashing is disabled
+    echo "command pyenv rehash && if [ -o hashall ]; then hash -r; fi"
     ;;
   * )
-    echo "hash -r 2>/dev/null || true"
+    echo "command pyenv rehash && hash -r"
     ;;
   esac
 }

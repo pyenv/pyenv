@@ -49,3 +49,27 @@ happy
 world
 OUT
 }
+
+@test "completes by prefix (pwsh)" {
+  command -v pwsh >/dev/null || skip "-- pwsh not installed"
+  create_command "pyenv-lo" "#!$BASH"
+  create_command "pyenv-hello" "#!$BASH
+# Provide pyenv completions
+if [[ \$1 = --complete ]]; then
+  printf '%s\n' 1.2.0 3.1.2 1x2
+fi"
+  run pwsh -nop -noni -c '
+    iex (gc "$Env:_PYENV_INSTALL_PREFIX/completions/pyenv.pwsh" -Raw)
+    foreach ($line in "pyenv hel", "pyenv LO", "pyenv hello 1.2", "pyenv +") {
+      "$line => $((TabExpansion2 $line $line.Length).CompletionMatches.CompletionText)."
+    }
+    "errors: $($Error.Count)"'
+  assert_success
+  assert_output <<OUT
+pyenv hel => hello help.
+pyenv LO => lo local.
+pyenv hello 1.2 => 1.2.0.
+pyenv + => .
+errors: 0
+OUT
+}
