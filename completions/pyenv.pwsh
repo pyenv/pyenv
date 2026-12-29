@@ -1,17 +1,24 @@
 $scriptblock = {
     param($wordToComplete, $commandAst, $cursorPosition)
-        $words = $commandAst.ToString()
-        if ( $wordToComplete ) {
-          $matches = (($words[0..$cursorPosition] -join '') | Select-String -Pattern "\s+" -AllMatches).Matches
-          if ( $matches ) {
-            $cursorPosition = $matches[-1].Index - 1
-          }
+
+    # Pass only arguments before the word being completed. The parser keeps
+    # quoted arguments together and uses the same offsets as the cursor.
+    $elements = $commandAst.CommandElements
+    $words = @(
+        for ($i = 1; $i -lt $elements.Count; $i++) {
+            $element = $elements[$i]
+            if ($element.Extent.EndOffset -ge $cursorPosition) { break }
+            if ($element -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                $element.Value
+            } else {
+                $element.Extent.Text
+            }
         }
-        $words = $words[0..$cursorPosition] -join '' -split "\s+"
-        if ( $words.Count -ge 2 ) {
-          pyenv completions $words[1] | where { $_.StartsWith($wordToComplete, 'OrdinalIgnoreCase') }
-        } else {
-          pyenv commands | where { $_.StartsWith($wordToComplete, 'OrdinalIgnoreCase') }
-        }
+    )
+    if ($words.Count) {
+        pyenv completions @words | where { $_.StartsWith($wordToComplete, 'OrdinalIgnoreCase') }
+    } else {
+        pyenv commands | where { $_.StartsWith($wordToComplete, 'OrdinalIgnoreCase') }
+    }
 }
 Register-ArgumentCompleter -Native -CommandName pyenv -ScriptBlock $scriptblock
