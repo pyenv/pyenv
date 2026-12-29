@@ -47,25 +47,25 @@ How to do this:
   git log -p --reverse --no-merges 305403b9..rbenv/master -- libexec completions rbenv.d test
   git log -p --reverse --no-merges 45194863..ruby-build/master -- bin test
   ```
-* Define this function in Bash. It applies a commit to the current branch with everything renamed, and keeps its author.
+* Define this function in Bash. It applies a commit to the current branch with everything renamed, and keeps its author and message.
   ```bash
   carry_over() {
     local repo="$1" commit="$2" dir= paths=(libexec completions rbenv.d test)
     [[ $repo == ruby-build ]] && dir=plugins/python-build paths=(bin test)
     git format-patch -1 --stdout "$commit" -- "${paths[@]}" |
-      sed -e '/^From: /!{s/rbenv/pyenv/g; s/RBENV/PYENV/g; s/ruby/python/g; s/RUBY/PYTHON/g; s/Ruby/Python/g;}' \
+      sed -e '1,/^---$/!{s/rbenv/pyenv/g; s/RBENV/PYENV/g; s/ruby/python/g; s/RUBY/PYTHON/g; s/Ruby/Python/g;}' \
           -e '1,/^---$/s,\([ (]\)#\([0-9]\),\1rbenv/'"$repo"'#\2,g' |
       git am -C1 --reject ${dir:+--directory="$dir"}
   }
   ```
-  * Issue numbers in the commit message become links to their issues. Otherwise, `Fixes #123` would close ours.
+  * In the message, it only adds the repository to issue numbers. Otherwise, `Fixes #123` would close our issue.
 * Use it for each useful commit:
   ```bash
   carry_over rbenv <commit>
   carry_over ruby-build <commit>
   ```
   * If some parts don't fit, they are saved in `*.rej` files. Make these changes by hand, delete the files (`git clean -f '*.rej'`), `git add` the result and run `git am --continue`.
-  * To skip such a commit instead, run `git am --abort`, `git checkout .` and `git clean -f '*.rej'`.
+  * To skip such a commit instead, run `git am --abort`, `git checkout .` and `git clean -f '*.rej'`, and delete the files it added (see `git status`). This also discards your uncommitted changes, so commit or stash them first.
 * Check the result, especially:
   * Links: they are renamed, too
   * Variables that can be unset: most scripts in `libexec` use `set -u` here but not in rbenv, so they need `${VAR:-}`
