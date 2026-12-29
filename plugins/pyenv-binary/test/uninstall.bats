@@ -24,6 +24,26 @@ _setup() {
   assert [ ! -L "$PYENV_ROOT/versions/.work" ]
 }
 
+@test "aliases of a version do not keep its binary package" {
+  ln -s 3.14.7 "$PYENV_ROOT/versions/work"
+  ln -s "$PYENV_ROOT/versions/3.14.7" "$BATS_TEST_TMPDIR/alias"
+  ln -s "$BATS_TEST_TMPDIR/alias" "$PYENV_ROOT/versions/linked"
+
+  run pyenv-uninstall -f 3.14.7
+  assert_success "pyenv: 3.14.7 uninstalled"
+  assert [ ! -e "$package" ]
+  assert [ ! -L "$PYENV_ROOT/versions/3.14.7" ]
+}
+
+@test "keeps a binary package linked through another link" {
+  ln -s "$package" "$BATS_TEST_TMPDIR/package"
+  ln -s "$BATS_TEST_TMPDIR/package" "$PYENV_ROOT/versions/work"
+
+  run pyenv-uninstall -f 3.14.7
+  assert_success "pyenv: 3.14.7 uninstalled"
+  assert [ -d "$PYENV_ROOT/versions/work/bin" ]
+}
+
 @test "uninstalling a shared version cannot break a virtualenv link" {
   local versions="$PYENV_ROOT/versions"
   mkdir -p "$package/envs/foo"
