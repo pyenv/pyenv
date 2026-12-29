@@ -243,6 +243,20 @@ SH
   assert_failure
 }
 
+@test "the source hook ignores blank lines with a custom IFS" {
+  mkdir -p "$PYENV_HOOK_PATH/rehash/source.d"
+  cp "$_PYENV_INSTALL_PREFIX/pyenv.d/rehash/source.bash" "$PYENV_HOOK_PATH/rehash/"
+  create_hook rehash case.bash <<'SH'
+IFS=:
+SH
+  printf '  # comment\n\t\nactivate\n' > "$PYENV_HOOK_PATH/rehash/source.d/blank.list"
+  create_alt_executable_in_version "3.4" "activate"
+
+  run pyenv-rehash
+  assert_success ""
+  assert grep -q 'BASH_SOURCE' "$PYENV_ROOT/shims/activate"
+}
+
 @test "the source hook honors nocasematch from an earlier hook" {
   create_hook rehash case.bash <<'SH'
 shopt -s nocasematch
