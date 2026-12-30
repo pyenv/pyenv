@@ -148,8 +148,18 @@ unset VERSION_NAME
 # version is specified by pyenv. Show usage instructions if a local
 # version is not specified.
 DEFINITIONS=("${ARGUMENTS[@]}")
-[[ "${#DEFINITIONS[*]}" -eq 0 ]] && DEFINITIONS=($(pyenv-local 2>/dev/null || true))
-[[ "${#DEFINITIONS[*]}" -eq 0 ]] && usage 1 >&2
+if [[ "${#DEFINITIONS[*]}" -eq 0 ]]; then
+  local_versions=($(pyenv-local 2>/dev/null || true))
+  [[ "${#local_versions[*]}" -eq 0 ]] && usage 1 >&2
+  # `system' is a valid local version but there's nothing to install for it
+  for version in "${local_versions[@]}"; do
+    [[ $version == "system" ]] || DEFINITIONS[${#DEFINITIONS[@]}]="$version"
+  done
+  if [[ "${#DEFINITIONS[*]}" -eq 0 ]]; then
+    echo "pyenv: the local version is \`system', nothing to install" >&2
+    exit
+  fi
+fi
 
 # A `<version>:<alias>` argument installs <version> under the custom name
 # <alias>, so that several builds of the same version can coexist. The `latest`

@@ -213,6 +213,44 @@ OUT
   unstub pyenv-local
 }
 
+@test "install skips \`system' in local versions" {
+  stub_python_build_lib
+  stub_python_build
+  stub_python_build
+  stub pyenv-local 'echo 3.4.2; echo system; echo 3.4.1'
+
+  run pyenv-install
+  assert_success
+  assert_output <<OUT
+python-build 3.4.2 ${PYENV_ROOT}/versions/3.4.2
+python-build 3.4.1 ${PYENV_ROOT}/versions/3.4.1
+OUT
+
+  unstub python-build
+  unstub pyenv-local
+}
+
+@test "install does nothing if \`system' is the only local version" {
+  stub_python_build_lib
+  stub pyenv-local 'echo system'
+
+  run pyenv-install
+  assert_success "pyenv: the local version is \`system', nothing to install"
+
+  unstub python-build
+  unstub pyenv-local
+}
+
+@test "install does not skip \`system' given explicitly" {
+  stub_python_build_lib
+  stub_python_build
+
+  run pyenv-install system
+  assert_success "python-build system ${PYENV_ROOT}/versions/system"
+
+  unstub python-build
+}
+
 @test "list available versions" {
   stub_python_build_lib
   stub_python_build "--definitions : echo 2.6.9 2.7.9-rc1 2.7.9-rc2 3.4.2 | tr ' ' $'\\n'"
