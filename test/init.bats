@@ -464,17 +464,17 @@ echo "\$PATH"
   assert_output "${PYENV_ROOT}/shims:${BATS_TEST_DIRNAME}/nonexistent:${OLDPATH//${PYENV_ROOT}\/shims:/}"
 }
 
-special_pyenv_root="a b\$c'd\"e\`f\\g"
+special_pyenv_root="a b\$c'd\"e\`f\\g*?[h]"
 
 # Generate `pyenv init --path` for a PYENV_ROOT with characters special to shell quoting,
 # then run it in a shell where PYENV_ROOT is unset.
-# Prints the resulting PATH for the original PATH "/x:<root>/shims:/usr/bin:/bin".
+# Prints the resulting PATH for the original PATH "/x:<root>/shims:/usr/bin:/bin:/usr/local/bin".
 init_path_with_special_pyenv_root() {
   local shell="$1"; shift
   local init_file="${BATS_TEST_TMPDIR}/init.${shell}"
   [[ $shell != pwsh ]] || init_file+=".ps1"
   pyenv-init --path --no-rehash "$@" "$shell" > "$init_file"
-  local test_path="/x:${PYENV_ROOT}/shims:/usr/bin:/bin"
+  local test_path="/x:${PYENV_ROOT}/shims:/usr/bin:/bin:/usr/local/bin"
   local shell_cmd
   shell_cmd="$(command -v "$shell")"
   case "$shell" in
@@ -490,10 +490,10 @@ init_path_with_special_pyenv_root() {
   export PYENV_ROOT="${PYENV_TEST_DIR}/${special_pyenv_root}"
   run init_path_with_special_pyenv_root bash
   assert_success
-  assert_output "${PYENV_ROOT}/shims:/x:/usr/bin:/bin"
+  assert_output "${PYENV_ROOT}/shims:/x:/usr/bin:/bin:/usr/local/bin"
   run init_path_with_special_pyenv_root bash --no-push-path
   assert_success
-  assert_output "/x:${PYENV_ROOT}/shims:/usr/bin:/bin"
+  assert_output "/x:${PYENV_ROOT}/shims:/usr/bin:/bin:/usr/local/bin"
 }
 
 @test "removes existing shims from PATH with special characters in PYENV_ROOT (zsh)" {
@@ -501,10 +501,10 @@ init_path_with_special_pyenv_root() {
   export PYENV_ROOT="${PYENV_TEST_DIR}/${special_pyenv_root}"
   run init_path_with_special_pyenv_root zsh
   assert_success
-  assert_output "${PYENV_ROOT}/shims:/x:/usr/bin:/bin"
+  assert_output "${PYENV_ROOT}/shims:/x:/usr/bin:/bin:/usr/local/bin"
   run init_path_with_special_pyenv_root zsh --no-push-path
   assert_success
-  assert_output "/x:${PYENV_ROOT}/shims:/usr/bin:/bin"
+  assert_output "/x:${PYENV_ROOT}/shims:/usr/bin:/bin:/usr/local/bin"
 }
 
 @test "removes existing shims from PATH with special characters in PYENV_ROOT (fish)" {
@@ -512,10 +512,10 @@ init_path_with_special_pyenv_root() {
   export PYENV_ROOT="${PYENV_TEST_DIR}/${special_pyenv_root}"
   run init_path_with_special_pyenv_root fish
   assert_success
-  assert_output "${PYENV_ROOT}/shims:/x:/usr/bin:/bin"
+  assert_output "${PYENV_ROOT}/shims:/x:/usr/bin:/bin:/usr/local/bin"
   run init_path_with_special_pyenv_root fish --no-push-path
   assert_success
-  assert_output "/x:${PYENV_ROOT}/shims:/usr/bin:/bin"
+  assert_output "/x:${PYENV_ROOT}/shims:/usr/bin:/bin:/usr/local/bin"
 }
 
 @test "removes existing shims from PATH with special characters in PYENV_ROOT (pwsh)" {
@@ -523,10 +523,10 @@ init_path_with_special_pyenv_root() {
   export PYENV_ROOT="${PYENV_TEST_DIR}/${special_pyenv_root}"
   run init_path_with_special_pyenv_root pwsh
   assert_success
-  assert_output "${PYENV_ROOT}/shims:/x:/usr/bin:/bin"
+  assert_output "${PYENV_ROOT}/shims:/x:/usr/bin:/bin:/usr/local/bin"
   run init_path_with_special_pyenv_root pwsh --no-push-path
   assert_success
-  assert_output "/x:${PYENV_ROOT}/shims:/usr/bin:/bin"
+  assert_output "/x:${PYENV_ROOT}/shims:/usr/bin:/bin:/usr/local/bin"
 }
 
 @test "adds shims to PATH with --no-push-path if they're not on PATH" {
