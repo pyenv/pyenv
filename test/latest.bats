@@ -189,14 +189,17 @@ echo 3.14.0rc1
   assert_success "3.13.10t"
 }
 
-@test "keeps all earlier releases when a later match requires general sorting" {
+@test "sorts the full list when a later match requires fallback" {
   create_stub pyenv-versions <<!
 echo 3.12.10
 echo 3.12.9
 echo 3.12.10rc2
+echo 3.13.0rc2
 !
   run pyenv-latest --pre 3.12
   assert_success "3.12.10"
+  run pyenv-latest --pre 3
+  assert_success "3.13.0rc2"
 }
 
 @test "falls back to argument with -b" {
