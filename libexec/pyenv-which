@@ -76,18 +76,24 @@ unset _PYENV_CACHED_VERSION_NAME
 
 nonexistent_versions=()
 PYENV_COMMAND_PATH=
+unset system_command_path
 
 for version in ${versions[@]+"${versions[@]}"} "$system"; do
   version_path=
   if [ "$version" = "system" ]; then
-    PROGRAM="$(echo "$PYENV_COMMAND" | tr a-z- A-Z_ | sed 's/[^A-Z0-9_]/_/g')"
-    NR_CUSTOM_SHIM_PATHS="_PYENV_SHIM_PATHS_$PROGRAM"
-    custom_shims=
-    if [ -n "${!NR_CUSTOM_SHIM_PATHS:-}" ]; then
-      custom_shims=":${!NR_CUSTOM_SHIM_PATHS}"
+    # An explicit system version can also be the final fallback. Reuse
+    # the first lookup even when it returned an empty path.
+    if [[ -z ${system_command_path+x} ]]; then
+      PROGRAM="$(echo "$PYENV_COMMAND" | tr a-z- A-Z_ | sed 's/[^A-Z0-9_]/_/g')"
+      NR_CUSTOM_SHIM_PATHS="_PYENV_SHIM_PATHS_$PROGRAM"
+      custom_shims=
+      if [ -n "${!NR_CUSTOM_SHIM_PATHS:-}" ]; then
+        custom_shims=":${!NR_CUSTOM_SHIM_PATHS}"
+      fi
+      SEARCH_PATH="$(remove_from_path "${PYENV_ROOT}/shims${custom_shims}")"
+      system_command_path="$(PATH="$SEARCH_PATH" command -v "$PYENV_COMMAND" || true)"
     fi
-    SEARCH_PATH="$(remove_from_path "${PYENV_ROOT}/shims${custom_shims}")"
-    PYENV_COMMAND_PATH="$(PATH="$SEARCH_PATH" command -v "$PYENV_COMMAND" || true)"
+    PYENV_COMMAND_PATH="$system_command_path"
   else
     if [[ -n $version && -d ${PYENV_ROOT}/versions/${version} ]]; then
       # An installed version: this is what pyenv-prefix would print
