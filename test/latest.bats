@@ -172,6 +172,33 @@ echo 3.12.4
 !
 }
 
+@test "picks the highest installed release without sorting numeric matches" {
+  create_stub pyenv-versions <<!
+echo 3.9.18
+echo 3.13.9
+echo 3.13.12
+echo 3.13.10t
+echo 3.13.8t
+echo 3.13.0
+echo 3.14.0rc1
+!
+  create_stub sort 'echo "unexpected sort call" >&2; exit 1'
+  run pyenv-latest 3
+  assert_success "3.13.12"
+  run pyenv-latest 3.13t
+  assert_success "3.13.10t"
+}
+
+@test "keeps all earlier releases when a later match requires general sorting" {
+  create_stub pyenv-versions <<!
+echo 3.12.10
+echo 3.12.9
+echo 3.12.10rc2
+!
+  run pyenv-latest --pre 3.12
+  assert_success "3.12.10"
+}
+
 @test "falls back to argument with -b" {
   create_stub pyenv-versions
   run pyenv-latest -b nonexistent
