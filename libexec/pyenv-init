@@ -229,10 +229,12 @@ function escape_for_double_quoted_fish() {
 # Escape a value for inclusion inside single quotes in a PowerShell script.
 function escape_for_single_quoted_pwsh() {
   local s="$1"
-  # Bash 3.2 (macOS / CI docker): avoid \' in ${//} replacement —
-  # it becomes a literal backslash. Double single-quotes via a var instead.
-  local q="'"
-  s="${s//${q}/${q}${q}}"
+  local q
+  # PowerShell also treats U+2018 through U+201B as single-quote delimiters.
+  # Double each delimiter via a variable for Bash 3.2 compatibility.
+  for q in "'" $'\xe2\x80\x98' $'\xe2\x80\x99' $'\xe2\x80\x9a' $'\xe2\x80\x9b'; do
+    s="${s//${q}/${q}${q}}"
+  done
   printf '%s' "$s"
 }
 
@@ -571,7 +573,7 @@ function print_completion() {
   if [ -r "$completion" ]; then
     case "$shell" in
     pwsh )
-      echo "iex (gc $completion -Raw)"
+      printf "iex (gc -LiteralPath '%s' -Raw)\n" "$(escape_for_single_quoted_pwsh "$completion")"
       ;;
     * )
       echo "source '$completion'"

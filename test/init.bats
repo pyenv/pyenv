@@ -60,11 +60,14 @@ OUT
   assert_line 'pyenv init - fish | source'
 }
 
-@test "setup shell completions (pwsh)" {
-  root="$(cd $BATS_TEST_DIRNAME/.. && pwd)"
-  run pyenv-init - pwsh
+@test "setup shell completions from a literal install path (pwsh)" {
+  local install_prefix="$PYENV_TEST_DIR/Developer's [Tools] O’Connor"
+  mkdir -p "$install_prefix/completions"
+  cp "$_PYENV_INSTALL_PREFIX/completions/pyenv.pwsh" "$install_prefix/completions/"
+
+  _PYENV_INSTALL_PREFIX="$install_prefix" run pyenv-init - pwsh
   assert_success
-  assert_line "iex (gc ${root}/completions/pyenv.pwsh -Raw)"
+  assert_line "iex (gc -LiteralPath '$PYENV_TEST_DIR/Developer''s [Tools] O’’Connor/completions/pyenv.pwsh' -Raw)"
 }
 
 @test "pwsh instructions" {
