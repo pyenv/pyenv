@@ -19,19 +19,24 @@ fetch_ironpython3() {
 }
 
 build_package_ironpython3() {
-  local dir="$PREFIX_PATH/libexec/ironpython" name
-  # IronPython looks for its standard library next to the entry assembly.
-  mkdir -p "$dir" "$PREFIX_PATH/bin"
-  cp -R "$ironpython_target/." lib LICENSE StdLib.License.txt "$dir/"
-  cat > "$PREFIX_PATH/bin/ipy" <<'SH'
+  local bin="$PREFIX_PATH/bin" name
+  # Keep the managed assemblies together, away from the shims for bin/*.
+  mkdir -p "$bin/ipy-runtime"
+  cp -R "$ironpython_target/." "$bin/ipy-runtime/"
+  # IronPython locates its installation prefix by walking up to lib/os.py.
+  cp -R lib LICENSE StdLib.License.txt "$PREFIX_PATH/"
+  # IronPython looks for an ipy launcher in a parent of the assembly directory.
+  cat > "$bin/ipy" <<'SH'
 #!/bin/sh
-exec dotnet "$(dirname "$0")/../libexec/ironpython/ipy.dll" "$@"
+exec dotnet "$(dirname "$0")/ipy-runtime/ipy.dll" "$@"
 SH
-  chmod +x "$PREFIX_PATH/bin/ipy"
+  chmod +x "$bin/ipy"
   for name in python python3 python3.4; do
-    ln -f "$PREFIX_PATH/bin/ipy" "$PREFIX_PATH/bin/$name"
+    ln -sf ipy "$bin/$name"
   done
-  "$PREFIX_PATH/bin/python" -c 'import json, sys; assert sys.version_info[:3] == (3, 4, 3)'
+
+  # Bootstrap with the wheels in the release ZIP, independent of user packages.
+  "$bin/python" -I -m ensurepip --default-pip
 }
 
 install_package_using ironpython3 1 "IronPython.3.4.3" "https://github.com/IronLanguages/ironpython3/releases/download/v3.4.3/IronPython.3.4.3.zip#1ef7cb61070305c2fdfa9b124a9388ba75e81dc1ed6774bb89f6cd155add4ab6" ironpython3
