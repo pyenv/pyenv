@@ -17,6 +17,29 @@ _setup() {
   assert_success "system"
 }
 
+@test "skips the reader for a missing global file and still runs version-name hooks" {
+  create_stub pyenv-version-file-read 'echo "unexpected reader invocation" >&2'
+  create_version "3.12.0"
+  create_hook version-name select.bash <<'SH'
+if [[ $PYENV_VERSION_FILE == "$PYENV_ROOT/version" && -z ${PYENV_VERSION-unset} ]]; then
+  PYENV_VERSION=3.12.0
+fi
+SH
+
+  run pyenv-version-name
+  assert_success "3.12.0"
+}
+
+@test "an empty local file skips the reader and still overrides the global version" {
+  create_version "3.12.0"
+  echo 3.12.0 > "${PYENV_ROOT}/version"
+  touch .python-version
+  create_stub pyenv-version-file-read 'echo "unexpected reader invocation" >&2'
+
+  run pyenv-version-name
+  assert_success "system"
+}
+
 @test "system version is not checked for existence" {
   PYENV_VERSION=system run pyenv-version-name
   assert_success "system"
