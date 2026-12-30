@@ -20,10 +20,11 @@ STATUS=0
 "$PYENV_COMMAND_PATH" "$@" || STATUS="$?"
 
 # Run `pyenv-rehash` after a successful installation.
+# If it fails, the installation is still successful.
 if [ "$STATUS" == "0" ]; then
   for piparg in "$@"; do
     case ${piparg} in
-    "install" | "uninstall" ) pyenv-rehash ; break;;
+    "install" | "uninstall" ) pyenv-rehash || true ; break;;
     esac
   done
 fi
