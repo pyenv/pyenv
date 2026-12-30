@@ -37,6 +37,7 @@ SH
 
   # Bootstrap with the wheels in the release ZIP, independent of user packages.
   "$bin/python" -I -m ensurepip --default-pip
+  "$bin/python" -I -c 'import json, sys; assert sys.version_info[:3] == (3, 4, 3)'
 }
 
 install_package_using ironpython3 1 "IronPython.3.4.3" "https://github.com/IronLanguages/ironpython3/releases/download/v3.4.3/IronPython.3.4.3.zip#1ef7cb61070305c2fdfa9b124a9388ba75e81dc1ed6774bb89f6cd155add4ab6" ironpython3
