@@ -6,8 +6,9 @@ _pyenv() {
     COMPREPLY=( $(compgen -W "$(pyenv commands)" -- "$word") )
   else
     local words=("${COMP_WORDS[@]}")
-    # Quoted because an unquoted `words[0]' is also a glob pattern (it matches a file `words0'):
-    # with `nullglob', it would expand to nothing, so `unset' would remove nothing
+    # In `unset name`, unquoted name with glob characters is subject to pattern expansion.
+    # With `nullglob' set in user shell, it would expand to nothing, so `unset' would remove nothing
+    # https://stackoverflow.com/questions/54454246/array-element-not-unset-when-nullglob-is-set
     unset 'words[0]'
     unset "words[$COMP_CWORD]"
     local completions=$(pyenv completions "${words[@]}")
