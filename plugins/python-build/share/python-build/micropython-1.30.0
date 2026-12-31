@@ -1,0 +1,1 @@
+install_package micropython-1.30.0 https://github.com/micropython/micropython/releases/download/v1.30.0/micropython-1.30.0.tar.xz#5f84c305971effb112b0588818d3d99bcbbce3f20179ba85f481e50672ae8ff4 micropython
