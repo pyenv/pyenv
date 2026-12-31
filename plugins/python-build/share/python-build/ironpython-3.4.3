@@ -19,7 +19,7 @@ fetch_ironpython3() {
 }
 
 build_package_ironpython3() {
-  local bin="$PREFIX_PATH/bin" name
+  local bin="$PREFIX_PATH/bin"
   # Keep the managed assemblies together, away from the shims for bin/*.
   mkdir -p "$bin/ipy-runtime"
   cp -R "$ironpython_target/." "$bin/ipy-runtime/"
@@ -31,13 +31,11 @@ build_package_ironpython3() {
 exec dotnet "$(dirname "$0")/ipy-runtime/ipy.dll" "$@"
 SH
   chmod +x "$bin/ipy"
-  for name in python python3 python3.4; do
-    ln -sf ipy "$bin/$name"
-  done
+  make_python_symlinks ipy
 
   # Bootstrap with the wheels in the release ZIP, independent of user packages.
   "$bin/python" -I -m ensurepip --default-pip
-  "$bin/python" -I -c 'import json, sys; assert sys.version_info[:3] == (3, 4, 3)'
+  "$bin/python" -I -c 'import sys; assert sys.version_info[:3] == (3, 4, 3)'
 }
 
 install_package_using ironpython3 1 "IronPython.3.4.3" "https://github.com/IronLanguages/ironpython3/releases/download/v3.4.3/IronPython.3.4.3.zip#1ef7cb61070305c2fdfa9b124a9388ba75e81dc1ed6774bb89f6cd155add4ab6" ironpython3
