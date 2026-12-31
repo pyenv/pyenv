@@ -11,8 +11,20 @@ _pyenv() {
     # https://stackoverflow.com/questions/54454246/array-element-not-unset-when-nullglob-is-set
     unset 'words[0]'
     unset "words[$COMP_CWORD]"
-    local completions=$(pyenv completions "${words[@]}")
-    COMPREPLY=( $(compgen -W "$completions" -- "$word") )
+    # Let compgen expand $completions with one word per line. Passing the
+    # list directly to -W would split shim names on spaces and tabs.
+    local IFS=$'\n'
+    local completions="$(pyenv completions "${words[@]}")"
+    local candidate
+    while IFS= read -r candidate; do
+      [[ -n $candidate ]] || continue
+      # Readline handles an opening quote. Otherwise escape the argument.
+      case "$word" in
+        \"*|\'*) ;;
+        *) printf -v candidate '%q' "$candidate" ;;
+      esac
+      COMPREPLY+=("$candidate")
+    done <<< "$(compgen -W '$completions' -- "$word")"
   fi
 }
 

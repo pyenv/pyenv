@@ -54,6 +54,25 @@ happy
 OUT
 }
 
+@test "completes a shim name containing spaces as one argument (bash)" {
+  mkdir -p "$PYENV_ROOT/shims"
+  touch "$PYENV_ROOT/shims/my tool" "$PYENV_ROOT/shims/other tool"
+
+  run "$BASH" -c '
+    . "$_PYENV_INSTALL_PREFIX/completions/pyenv.bash"
+    for prefix in my "my\\ t" "\"my"; do
+      COMP_WORDS=(pyenv exec "$prefix") COMP_CWORD=2
+      _pyenv
+      printf "%s\n" "${COMPREPLY[@]}"
+    done'
+  assert_success
+  assert_output <<'OUT'
+my\ tool
+my\ tool
+my tool
+OUT
+}
+
 @test "forwards extra arguments" {
   create_command "pyenv-hello" "#!$BASH
 # provide pyenv completions
