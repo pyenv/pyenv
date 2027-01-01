@@ -2,6 +2,22 @@
 
 load test_helper
 
+@test "which honors the python- prefix before falling back to the next version" {
+  create_alt_executable_in_version "3.12.6" "python"
+  create_alt_executable_in_version "3.11.9" "python"
+
+  PYENV_VERSION=python-3.12:3.11.9 run pyenv-which python
+  assert_success "$PYENV_ROOT/versions/3.12.6/bin/python"
+}
+
+@test "which prefers an exact unprefixed version like version-name" {
+  create_alt_executable_in_version "python-3.12.6" "python"
+  create_alt_executable_in_version "3.12.6" "python"
+
+  PYENV_VERSION=python-3.12.6 run pyenv-which python
+  assert_success "$PYENV_ROOT/versions/3.12.6/bin/python"
+}
+
 @test "outputs path to executable" {
   create_alt_executable_in_version "2.7" "python"
   create_alt_executable_in_version "3.4" "py.test"
