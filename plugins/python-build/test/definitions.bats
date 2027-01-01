@@ -26,6 +26,16 @@ NUM_DEFINITIONS="$(find "$BATS_TEST_DIRNAME"/../share/python-build -maxdepth 1 -
   assert_success "2.7.8-test"
 }
 
+@test "list definitions in a literal build root even if another directory matches" {
+  export PYTHON_BUILD_ROOT="$BATS_TEST_TMPDIR/root[1]"
+  mkdir -p "$PYTHON_BUILD_ROOT/share/python-build" "$BATS_TEST_TMPDIR/root1/share/python-build"
+  touch "$PYTHON_BUILD_ROOT/share/python-build/3.12.1"
+  touch "$BATS_TEST_TMPDIR/root1/share/python-build/3.11.1"
+
+  run python-build --definitions
+  assert_success "3.12.1"
+}
+
 @test "one path via PYTHON_BUILD_DEFINITIONS" {
   export PYTHON_BUILD_DEFINITIONS="${BATS_TEST_TMPDIR}/definitions"
   mkdir -p "$PYTHON_BUILD_DEFINITIONS"
@@ -56,6 +66,21 @@ NUM_DEFINITIONS="$(find "$BATS_TEST_DIRNAME"/../share/python-build -maxdepth 1 -
   mkdir -p "${BATS_TEST_TMPDIR}/other"
   echo false > "${BATS_TEST_TMPDIR}/other/2.7.8-test"
   run python-build "2.7.8-test" "${BATS_TEST_TMPDIR}/install"
+  assert_success ""
+}
+
+@test "look up definitions in literal directories before falling back to the next path" {
+  local first="$BATS_TEST_TMPDIR/defs [1]" other="$BATS_TEST_TMPDIR/other"
+  mkdir -p "$first" "$BATS_TEST_TMPDIR/defs 1" "$other"
+  echo true > "$first/3.12.1-test"
+  echo false > "$BATS_TEST_TMPDIR/defs 1/3.12.1-test"
+  echo false > "$other/3.12.1-test"
+  echo true > "$other/3.12.2-test"
+  export PYTHON_BUILD_DEFINITIONS="$first:$other"
+
+  run python-build "3.12.1-test" "$INSTALL_ROOT"
+  assert_success ""
+  run python-build "3.12.2-test" "$INSTALL_ROOT"
   assert_success ""
 }
 
