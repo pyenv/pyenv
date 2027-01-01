@@ -14,6 +14,7 @@ _setup() {
   assert_output <<OUT
 --add
 --append
+--force
 --prepend
 --unset
 system

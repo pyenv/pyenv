@@ -1,0 +1,41 @@
+ironpython_runtimes="$(dotnet --list-runtimes 2>/dev/null || true)"
+if grep -Eq '^Microsoft\.NETCore\.App 10\.0\.[0-9]+ ' <<<"$ironpython_runtimes"; then
+  ironpython_target=net10.0
+elif grep -Eq '^Microsoft\.NETCore\.App 8\.0\.[0-9]+ ' <<<"$ironpython_runtimes"; then
+  ironpython_target=net8.0
+else
+  echo "ERROR: IronPython 3.4.3 requires the .NET 10 or .NET 8 runtime on PATH." >&2
+  exit 1
+fi
+
+if [[ $(uname -s) == Linux && $(ldd --version 2>&1 || true) == *musl* ]]; then
+  echo "WARNING: IronPython 3.4.3 bundles Mono.Unix for glibc. On musl, imports may fail." >&2
+fi
+
+# The portable ZIP has no enclosing directory.
+fetch_ironpython3() {
+  mkdir -p "$1"
+  ( cd "$1" && fetch_zip "$@" )
+}
+
+build_package_ironpython3() {
+  local bin="$PREFIX_PATH/bin"
+  # Keep the managed assemblies together, away from the shims for bin/*.
+  mkdir -p "$bin/ipy-runtime"
+  cp -R "$ironpython_target/." "$bin/ipy-runtime/"
+  # IronPython locates its installation prefix by walking up to lib/os.py.
+  cp -R lib LICENSE StdLib.License.txt "$PREFIX_PATH/"
+  # IronPython looks for an ipy launcher in a parent of the assembly directory.
+  cat > "$bin/ipy" <<'SH'
+#!/bin/sh
+exec dotnet "$(dirname "$0")/ipy-runtime/ipy.dll" "$@"
+SH
+  chmod +x "$bin/ipy"
+  make_python_symlinks ipy
+
+  # Bootstrap with the wheels in the release ZIP, independent of user packages.
+  "$bin/python" -I -m ensurepip --default-pip
+  "$bin/python" -I -c 'import sys; assert sys.version_info[:3] == (3, 4, 3)'
+}
+
+install_package_using ironpython3 1 "IronPython.3.4.3" "https://github.com/IronLanguages/ironpython3/releases/download/v3.4.3/IronPython.3.4.3.zip#1ef7cb61070305c2fdfa9b124a9388ba75e81dc1ed6774bb89f6cd155add4ab6" ironpython3

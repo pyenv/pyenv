@@ -5,6 +5,7 @@ _pyenv_cmd_local() {
   if [ "${1:-}" = "--complete" ]; then
     echo --add
     echo --append
+    echo --force
     echo --prepend
     echo --unset
     echo system
