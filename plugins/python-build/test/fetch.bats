@@ -144,6 +144,19 @@ OUT
   unstub git
 }
 
+@test "failure to update existing git repository aborts the build" {
+  mkdir -p "${PYTHON_BUILD_BUILD_PATH}/package-dev"
+  stub git "fetch --depth 1 origin +master : false"
+  stub git true
+
+  run_inline_definition <<DEF
+install_git "package-dev" "http://example.com/packages/package.git" master copy
+DEF
+  assert_failure
+  refute_line "Installing package-dev..."
+  unstub git
+}
+
 @test "verifying git ref against a sha1 (not an annotated tag) (match)" {
   stub git "clone --depth 1 --branch some_tag http://example.com/packages/package.git package-release : mkdir package-release"
   stub git "describe --exact-match : false"

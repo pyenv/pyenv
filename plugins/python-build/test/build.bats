@@ -244,6 +244,25 @@ OUT
   unstub make
 }
 
+@test "failed configure aborts the build" {
+  cached_tarball "Python-3.6.2"
+  executable "$BATS_TEST_TMPDIR/bin/failing_configure" <<OUT
+#!$BASH
+echo "configure: error: something is missing"
+exit 1
+OUT
+  export PYTHON_CONFIGURE="$BATS_TEST_TMPDIR/bin/failing_configure"
+  stub "$MAKE"
+
+  run_inline_definition <<DEF
+install_package "Python-3.6.2" "http://python.org/ftp/python/3.6.2/Python-3.6.2.tar.gz"
+DEF
+  assert_failure
+  assert_output_contains "configure: error: something is missing"
+
+  unstub "$MAKE"
+}
+
 @test "apply python patch before building" {
   cached_tarball "yaml-0.1.6"
   cached_tarball "Python-3.6.2"

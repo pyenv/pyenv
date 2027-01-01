@@ -759,10 +759,11 @@ fetch_git() {
     fi
 
     if [ -e "${package_name}" ]; then
-      ( cd "${package_name}"
-        git fetch --depth 1 origin "+${git_ref}"
+      # In Bash 3.2, a failed subshell doesn't trigger the ERR trap
+      ( cd "${package_name}" &&
+        git fetch --depth 1 origin "+${git_ref}" &&
         git checkout -q -B "$git_ref" "origin/${git_ref}"
-      ) >&4 2>&1
+      ) >&4 2>&1 || return 1
     else
       git clone --depth 1 --branch "$git_ref" "$git_url" "${package_name}" >&4 2>&1
     fi
@@ -1391,7 +1392,7 @@ build_package_standard_build() {
       "${!PACKAGE_CONFIGURE_OPTS_ARRAY}" \
       ${configure_opts[@]+"${configure_opts[@]}"} \
       ${pkg_configure_opts[@]+"${pkg_configure_opts[@]}"} || return 1
-  ) >&4 2>&1
+  ) >&4 2>&1 || return 1 # in Bash 3.2, a failed subshell doesn't trigger the ERR trap
 
   { log_and_run "$MAKE" "${!PACKAGE_MAKE_OPTS_ARRAY}" \
       ${make_opts[@]+"${make_opts[@]}"} \
