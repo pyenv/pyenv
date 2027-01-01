@@ -3,28 +3,5 @@ set -euo pipefail
 [ -n "${PYENV_DEBUG:-}" ] && set -x
 
 # Provide pyenv completions
-if [ "${1:-}" = "--complete" ]; then
-  exec pyenv-rehash --complete
-fi
-
-shell="$(basename "${PYENV_SHELL:-${SHELL:-}}")"
-
-# When pyenv shell integration is enabled, delegate to pyenv-rehash,
-# then tell the shell to empty its command lookup cache.
-case "$shell" in
-pwsh)
-  # no executable cache
-  echo "& (get-command pyenv -commandtype application) rehash"
-  ;;
-fish )
-  # no executable cache
-  echo "command pyenv rehash"
-  ;;
-bash )
-  # `hash -r' fails if hashing is disabled
-  echo "command pyenv rehash && if [ -o hashall ]; then hash -r; fi"
-  ;;
-* )
-  echo "command pyenv rehash && hash -r"
-  ;;
-esac
+source "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}../lib/pyenv.bash"
+_pyenv_main sh-rehash "$@"

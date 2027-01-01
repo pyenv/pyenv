@@ -37,7 +37,7 @@ if conda_exists; then
   # override `make_shims` to avoid conflict between pyenv-virtualenv's `envs.bash`
   # https://github.com/pyenv/pyenv-virtualenv/blob/v20160716/etc/pyenv.d/rehash/envs.bash
   # The only difference between this `make_shims` and the `make_shims` defined
-  # in `libexec/pyenv-rehash` is that this one calls `conda_shim` to check
+  # in `lib/pyenv-rehash.bash` is that this one calls `conda_shim` to check
   # if shim is blacklisted. If blacklisted -> skip creating shim.
   make_shims() {
     local file shim
