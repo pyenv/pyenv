@@ -3,6 +3,9 @@ Creating a release
 
 The release of the new version of Pyenv is done via GitHub Releases.
 
+If a Python version was added or changed since the last release, the `Release` workflow makes a new one.
+It runs daily and only bumps the micro version. For other releases, use the checklist.
+
 Release checklist:
 * Start [drafting a new release on GitHub](https://github.com/pyenv/pyenv/releases) to generate a summary of changes.  
 Type the would-be tag name in the "Choose a tag" field and press "Generate release notes"

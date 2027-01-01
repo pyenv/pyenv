@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    # Daily
+    - cron: '25 22 * * *'
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.repository_owner == 'pyenv' && github.ref_name == 'master'
+    runs-on: ubuntu-slim
+    steps:
+      - name: Generate Github token
+        uses: actions/create-github-app-token@v3
+        id: generate-token
+        with:
+          app-id: ${{ vars.PYENV_BOT_APP_ID }}
+          private-key: ${{ secrets.PYENV_BOT_PRIVATE_KEY }}
+          permission-contents: write
+      - uses: actions/checkout@v7
+        with:
+          # Also get the tags to find the last release
+          fetch-depth: 0
+          token: ${{ steps.generate-token.outputs.token }}
+      - name: Make a release if a version was added or changed since the last one
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          last_tag=$(git describe --tags --abbrev=0)
+          # After e.g. v2.0.0-rc1 or v2.4.5_1, the next release is made manually
+          if [[ $last_tag == *[!v.0-9]* ]] || git diff --quiet "$last_tag" -- plugins/python-build/share/python-build; then
+            echo "Nothing to release automatically since $last_tag"
+            exit
+          fi
+          # Only the micro version is bumped
+          tag=${last_tag%.*}.$((${last_tag##*.} + 1))
+          version=${tag#v}
+
+          gh api "repos/{owner}/{repo}/releases/generate-notes" --jq .body -f tag_name="$tag" \
+            -f target_commitish="$GITHUB_SHA" -f previous_tag_name="$last_tag" >notes.md
+          # The changelog only has the list of changes, without the heading and the links
+          sed -i '2r /dev/stdin' CHANGELOG.md <<!
+          ## Release $tag
+          $(sed '1d;/^$/,$d' notes.md)
+
+          !
+          sed -i "s/^version=.*/version=\"$version\"/" libexec/pyenv---version
+          sed -i "s/^PYTHON_BUILD_VERSION=.*/PYTHON_BUILD_VERSION=\"$version\"/" plugins/python-build/bin/python-build
+
+          git config user.name 'pyenv-bot[bot]'
+          git config user.email '262257361+pyenv-bot[bot]@users.noreply.github.com'
+          git commit -am "$version"
+          git tag "$tag"
+          # All or nothing, so that there's never a tag for a commit that isn't in master
+          git push --atomic origin HEAD:master "$tag"
+          gh release create "$tag" --title "$tag" --notes-file notes.md
