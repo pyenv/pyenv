@@ -87,7 +87,15 @@ for version in ${versions[@]+"${versions[@]}"} "$system"; do
       custom_shims=":${!NR_CUSTOM_SHIM_PATHS}"
     fi
     SEARCH_PATH="$(remove_from_path "${PYENV_ROOT}/shims${custom_shims}")"
-    PYENV_COMMAND_PATH="$(PATH="$SEARCH_PATH" command -v "$PYENV_COMMAND" || true)"
+    # Unlike `command -v', `type -P' ignores shell builtins, keywords and functions
+    while PYENV_COMMAND_PATH="$(PATH="$SEARCH_PATH" type -P -- "$PYENV_COMMAND" || true)"
+      # PATH can still lead to our own shim, e.g. if the shims entry has a trailing slash.
+      # The shim would run us again and never end, so continue the search after it
+      [[ $PYENV_COMMAND != */* && $PYENV_COMMAND_PATH -ef $PYENV_ROOT/shims/$PYENV_COMMAND ]]
+    do
+      if [[ $SEARCH_PATH != *:* ]]; then PYENV_COMMAND_PATH=; break; fi
+      SEARCH_PATH="${SEARCH_PATH#*:}"
+    done
   else
     if [[ -n $version && -d ${PYENV_ROOT}/versions/${version} ]]; then
       # An installed version: this is what pyenv-prefix would print
