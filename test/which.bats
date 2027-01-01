@@ -42,6 +42,27 @@ SH
   assert_success "${PYENV_TEST_DIR}/bin/kill-all-humans"
 }
 
+@test "a system miss still searches the next selected version" {
+  create_alt_executable_in_version "3.12" "pyenv-test-tool"
+
+  PYENV_VERSION=system:3.12 run pyenv-which pyenv-test-tool
+  assert_success "$PYENV_ROOT/versions/3.12/bin/pyenv-test-tool"
+}
+
+@test "a repeated system miss leaves the fallback result for which hooks" {
+  bats_require_minimum_version 1.5.0
+  mkdir -p "$PYENV_ROOT/versions/3.12/bin"
+  create_hook which inspect.bash <<'SH'
+echo "version=$version path=$PYENV_COMMAND_PATH"
+SH
+
+  PYENV_VERSION=system:3.12 run -127 pyenv-which pyenv-test-missing --skip-advice
+  assert_failure <<'OUT'
+version=system path=
+pyenv: pyenv-test-missing: command not found
+OUT
+}
+
 @test "searches PATH for system version (shims prepended)" {
   create_path_executable "kill-all-humans"
   create_executable "${PYENV_ROOT}/shims" "kill-all-humans"
