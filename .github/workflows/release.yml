@@ -1,0 +1,41 @@
+name: Release
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  actions: read
+
+concurrency: release
+
+jobs:
+  release:
+    if: github.repository == 'pyenv/pyenv' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the push builds for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for workflow in pyenv_tests.yml build.yml; do
+            result=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$workflow" --event push \
+              --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')
+            if [[ $result != success ]]; then
+              echo "$workflow has not passed on $GITHUB_SHA"
+              exit 1
+            fi
+          done
+      - uses: actions/create-github-app-token@v3
+        id: bot
+        with:
+          app-id: ${{ vars.PYENV_BOT_APP_ID }}
+          private-key: ${{ secrets.PYENV_BOT_PRIVATE_KEY }}
+          permission-contents: write
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ steps.bot.outputs.token }}
+      - run: bash .github/scripts/release.sh
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
