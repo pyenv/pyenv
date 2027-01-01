@@ -3061,8 +3061,13 @@ unset IPV6
 
 PYTHON_BUILD_INSTALL_PREFIX="$(abs_dirname "$0")/.."
 
+# Split the search path on colons without expanding directory names as globs.
+old_shell_flags="$-"
+set -f
 IFS=: PYTHON_BUILD_DEFINITIONS=($PYTHON_BUILD_DEFINITIONS ${PYTHON_BUILD_ROOT:-$PYTHON_BUILD_INSTALL_PREFIX}/share/python-build)
 IFS="$OLDIFS"
+[[ $old_shell_flags == *f* ]] || set +f
+unset old_shell_flags
 
 parse_options "$@"
 
