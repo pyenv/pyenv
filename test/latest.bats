@@ -108,6 +108,20 @@ pypy2.7-8.0.1
 !
 }
 
+@test "sort versions with several dash-separated components" {
+  create_stub pyenv-install <<!
+echo miniconda3-3.12-24.11.1-0
+echo miniconda3-3.12-26.9.4-0
+echo miniconda3-3.12-26.9.4-1
+echo miniconda3-3.12-25.1.1-2
+!
+  run pyenv-latest -k miniconda3-3.12
+  assert_success
+  assert_output <<!
+miniconda3-3.12-26.9.4-1
+!
+}
+
 create_prereleases_stub() {
   create_stub pyenv-versions <<!
 [[ " \$* " == *" --skip-envs "* ]] || {
