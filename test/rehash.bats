@@ -234,6 +234,22 @@ SH
   assert_success "yes"
 }
 
+@test "sourceable shims work in zsh" {
+  command -v zsh >/dev/null || skip "-- zsh not installed"
+  export PYENV_HOOK_PATH="${_PYENV_INSTALL_PREFIX}/pyenv.d"
+  export PYENV_VERSION=3.4
+  create_alt_executable_in_version "3.4" "activate" <<'SH'
+export PYENV_ACTIVATED=yes
+SH
+  pyenv-rehash
+
+  run zsh -df -c '. "$PYENV_ROOT/shims/activate"; echo "$PYENV_ACTIVATED"'
+  assert_success "yes"
+
+  run zsh -df -c 'setopt no_function_argzero; . "$PYENV_ROOT/shims/activate"; echo "$PYENV_ACTIVATED"'
+  assert_success "yes"
+}
+
 @test "does not overwrite hook customizations when a shim is registered again" {
   create_alt_executable_in_version "3.4" "python"
   create_hook rehash custom.bash <<'SH'
