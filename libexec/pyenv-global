@@ -40,9 +40,12 @@ else
   # which is undesired
   set -f
   IFS=: versions=($(
-    pyenv-version-file-read "$PYENV_VERSION_FILE" ||
-    pyenv-version-file-read "${PYENV_ROOT}/global" ||
-    pyenv-version-file-read "${PYENV_ROOT}/default" ||
+    # Skip empty or missing files, but keep trying if a file has no usable versions.
+    for file in "$PYENV_VERSION_FILE" "${PYENV_ROOT}/global" "${PYENV_ROOT}/default"; do
+      if [[ -s $file ]] && pyenv-version-file-read "$file"; then
+        exit 0
+      fi
+    done
     echo system
   ))
   set +f
