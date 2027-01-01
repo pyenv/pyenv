@@ -144,7 +144,7 @@ case "$command" in
   shift 1
   if [ "${1:-}" = --help ]; then
     if [[ "$command" == "sh-"* ]]; then
-      echo "pyenv help \"$command\""
+      echo "pyenv help \"${command#sh-}\""
     else
       exec pyenv-help "$command"
     fi

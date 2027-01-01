@@ -14,6 +14,16 @@ load test_helper
   assert_output "pyenv: no such command \`does-not-exist'"
 }
 
+@test "--help prints the same as \`pyenv help' with shell integration" {
+  eval "$(pyenv init - --no-rehash bash)"
+
+  run pyenv rehash --help
+  assert_success "$(pyenv help rehash)"
+
+  run pyenv shell --help
+  assert_success "$(pyenv help shell)"
+}
+
 @test "default PYENV_ROOT" {
   PYENV_ROOT= HOME=/home/mislav run pyenv root
   assert_success
