@@ -23,7 +23,12 @@ done
 
 if [ -z "${PYENV_VERSION:-}" ]; then
   PYENV_VERSION_FILE="$(pyenv-version-file)"
-  PYENV_VERSION="$(pyenv-version-file-read "$PYENV_VERSION_FILE" || true)"
+  # The reader would return no version for a missing or empty file.
+  if [[ -s $PYENV_VERSION_FILE ]]; then
+    PYENV_VERSION="$(pyenv-version-file-read "$PYENV_VERSION_FILE" || true)"
+  else
+    PYENV_VERSION=
+  fi
 fi
 
 OLDIFS="$IFS"
