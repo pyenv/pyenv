@@ -7,6 +7,7 @@ ARG BATS_VERSION
         && git checkout "${BATS_VERSION}"
 
 FROM bash:$BASH
+ARG GNU
   # Gnu tools
   RUN if [[ "${GNU:-}" == True ]];then \
     apk add sed coreutils findutils \
