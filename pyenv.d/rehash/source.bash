@@ -15,7 +15,7 @@ cat > "${PROTOTYPE_SOURCE_SHIM_PATH}" <<SH
 export PYENV_ROOT="${PYENV_ROOT}"
 program="\${BASH_SOURCE:-}"
 # Zsh has no BASH_SOURCE; %x is the file being sourced
-[ -n "\${ZSH_VERSION:-}" ] && eval 'program="\${(%):-%x}"'
+[ -n "\${ZSH_VERSION:-}" ] && program="\${(%):-%x}"
 program="\$("$(command -v pyenv)" which "\${program##*/}")"
 if [ -e "\${program}" ]; then
   . "\${program}" "\$@"
