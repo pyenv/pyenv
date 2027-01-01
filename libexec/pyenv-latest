@@ -119,6 +119,27 @@ IFS=$'\n'
     done
 
     if [[ ${#matches[@]} -gt 1 ]]; then
+        # A selected prefix can run this on every shim invocation. Avoid sort
+        # and cut when all matches are ordinary installed X.Y.Z releases.
+        # The filter above already separated free-threaded builds. For
+        # anything else (including leading zeroes), keep the general sort.
+        latest_release() {
+            local LC_ALL=C version best rank max=-1
+            local re='^([0-9])\.([1-9]?[0-9])\.([1-9]?[0-9])t?$'
+            for version in "${matches[@]}"; do
+                [[ $version =~ $re ]] || return 1
+                rank=$(( BASH_REMATCH[1]*10000 + BASH_REMATCH[2]*100 + BASH_REMATCH[3] ))
+                if (( rank > max )); then
+                    max=$rank
+                    best=$version
+                fi
+            done
+            echo "$best"
+        }
+        if [[ -z $FROM_KNOWN ]] && latest_release; then
+            exit 0
+        fi
+
         # Compose a sorting key, followed by | and original value.
         # Normalize to 6 dot-separated base fields plus prerelease stage and number:
         # alpha/a=1, beta/b=2, rc=3, final=4.
