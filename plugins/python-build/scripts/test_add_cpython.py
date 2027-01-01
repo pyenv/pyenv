@@ -201,20 +201,21 @@ class OpenSSLTests(unittest.TestCase):
         self.shasums[url] = f"{sha256}  {tarball}\n"
         return url
 
-    def test_picks_highest_semantic_version_across_pages(self):
+    def test_picks_highest_version_on_first_page_without_paginating(self):
         self.pages = {
             self.API_URL: (
                 [
                     _openssl_release("4.0.4"),
                     _openssl_release("3.5.10"),
                     _openssl_release("4.1.1"),
+                    _openssl_release("3.6.5"),
+                    _openssl_release("3.5.9"),
                 ],
                 self.PAGE2_URL,
             ),
             self.PAGE2_URL: (
                 [
-                    _openssl_release("3.6.5"),
-                    _openssl_release("3.5.9"),
+                    _openssl_release("3.9.9"),
                 ],
                 None,
             ),
@@ -225,7 +226,7 @@ class OpenSSLTests(unittest.TestCase):
         self.register_shasum("4.1.1", sha_411)
 
         directory = add_cpython.OpenSSLVersionsDirectory()
-        release_3 = directory.get_store_latest_release(3)
+        release_3 = directory.get_store_latest_release(Version("3.6.5"))
         self.assertEqual(release_3.version, Version("3.6.5"))
         self.assertEqual(release_3.package_name, "openssl-3.6.5")
         self.assertEqual(release_3.hash, sha_365)
@@ -233,22 +234,131 @@ class OpenSSLTests(unittest.TestCase):
             release_3.url,
             "https://github.com/openssl/openssl/releases/download/openssl-3.6.5/openssl-3.6.5.tar.gz",
         )
-        self.assertEqual(
-            [r.url for r in self.requests[:2]],
-            [self.API_URL, self.PAGE2_URL],
-        )
+        self.assertEqual([r.url for r in self.requests[:1]], [self.API_URL])
+        self.assertNotIn(self.PAGE2_URL, [r.url for r in self.requests])
 
-        # Second lookup for the same major uses the cache without new HTTP requests.
+        # Second lookup for the same series uses cached releases and cached shasum.
         request_count = len(self.requests)
-        self.assertEqual(directory.get_store_latest_release(3), release_3)
+        self.assertEqual(directory.get_store_latest_release(Version("3.5.9")), release_3)
         self.assertEqual(len(self.requests), request_count)
 
-        release_4 = directory.get_store_latest_release(4)
+        # Lookup for OpenSSL 4 reuses the cached first page without another API call.
+        release_4 = directory.get_store_latest_release(Version("4.0.3"))
         self.assertEqual(release_4.version, Version("4.1.1"))
         self.assertEqual(release_4.package_name, "openssl-4.1.1")
         self.assertEqual(release_4.hash, sha_411)
+        self.assertEqual(
+            [r.url for r in self.requests if r.url == self.API_URL],
+            [self.API_URL],
+        )
 
-    def test_skips_drafts_prereleases_and_unparseable_tags(self):
+    def test_does_not_downgrade_minor_or_patch_when_only_older_releases_present(self):
+        self.pages = {
+            self.API_URL: (
+                [
+                    _openssl_release("4.0.4"),
+                    _openssl_release("3.5.10"),
+                    _openssl_release("3.6.4"),
+                ],
+                self.PAGE2_URL,
+            ),
+            self.PAGE2_URL: (
+                [
+                    _openssl_release("3.6.5"),
+                ],
+                None,
+            ),
+        }
+
+        directory = add_cpython.OpenSSLVersionsDirectory()
+        self.assertIsNone(directory.get_store_latest_release(Version("3.6.5")))
+        self.assertIsNone(directory.get_store_latest_release(Version("4.1.1")))
+        self.assertEqual([r.url for r in self.requests], [self.API_URL])
+
+    def test_adapt_script_keeps_existing_openssl_when_no_matching_recent_release(self):
+        previous = Version("3.13.18")
+        new_version = Version("3.13.19")
+        existing_openssl = (
+            'install_package "openssl-3.6.5" '
+            '"https://github.com/openssl/openssl/releases/download/openssl-3.6.5/openssl-3.6.5.tar.gz#'
+            + self.SHA256
+            + '" mac_openssl --if has_broken_mac_openssl\n'
+        )
+        out_dir = pathlib.Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.stack.enter_context(patch.object(add_cpython, "OUT_DIR", out_dir))
+        self.stack.enter_context(patch.object(add_cpython, "verify_definition"))
+        (out_dir / str(previous)).write_text(
+            existing_openssl
+            + f'install_package "Python-{previous}" '
+              f'"https://www.python.org/ftp/python/{previous}/Python-{previous}.tar.xz#{"0" * 64}" '
+              f'standard verify_py313 ensurepip\n',
+            encoding="utf-8",
+        )
+        directory = self.stack.enter_context(patch.object(add_cpython, "VersionDirectory", create=True))
+        directory.available[new_version].downloads = [
+            add_cpython._CPythonAvailableVersionDownloadInfo(
+                "tar.xz",
+                f"Python-{new_version}",
+                f"https://www.python.org/ftp/python/{new_version}/Python-{new_version}.tar.xz",
+            )
+        ]
+        directory.openssl = add_cpython.OpenSSLVersionsDirectory()
+        self.stack.enter_context(patch.object(add_cpython.Url, "sha256_url", return_value="1" * 64))
+        self.pages = {
+            self.API_URL: ([_openssl_release("3.5.10"), _openssl_release("4.1.1")], None),
+        }
+
+        result_path = add_cpython.adapt_script(new_version, previous)
+        self.assertEqual(result_path, out_dir / str(new_version))
+        self.assertIn(existing_openssl, result_path.read_text(encoding="utf-8"))
+
+    def test_adapt_script_upgrades_openssl_within_same_major(self):
+        previous = Version("3.13.18")
+        new_version = Version("3.13.19")
+        existing_openssl = (
+            'install_package "openssl-3.5.9" '
+            '"https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz#'
+            + self.SHA256
+            + '" mac_openssl --if has_broken_mac_openssl\n'
+        )
+        out_dir = pathlib.Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.stack.enter_context(patch.object(add_cpython, "OUT_DIR", out_dir))
+        self.stack.enter_context(patch.object(add_cpython, "verify_definition"))
+        (out_dir / str(previous)).write_text(
+            existing_openssl
+            + f'install_package "Python-{previous}" '
+              f'"https://www.python.org/ftp/python/{previous}/Python-{previous}.tar.xz#{"0" * 64}" '
+              f'standard verify_py313 ensurepip\n',
+            encoding="utf-8",
+        )
+        directory = self.stack.enter_context(patch.object(add_cpython, "VersionDirectory", create=True))
+        directory.available[new_version].downloads = [
+            add_cpython._CPythonAvailableVersionDownloadInfo(
+                "tar.xz",
+                f"Python-{new_version}",
+                f"https://www.python.org/ftp/python/{new_version}/Python-{new_version}.tar.xz",
+            )
+        ]
+        directory.openssl = add_cpython.OpenSSLVersionsDirectory()
+        self.stack.enter_context(patch.object(add_cpython.Url, "sha256_url", return_value="1" * 64))
+        sha_365 = "b" * 64
+        self.pages = {
+            self.API_URL: (
+                [_openssl_release("4.1.1"), _openssl_release("3.5.10"), _openssl_release("3.6.5")],
+                None,
+            ),
+        }
+        self.register_shasum("3.6.5", sha_365)
+
+        result_path = add_cpython.adapt_script(new_version, previous)
+        self.assertIn(
+            'install_package "openssl-3.6.5" '
+            f'"https://github.com/openssl/openssl/releases/download/openssl-3.6.5/openssl-3.6.5.tar.gz#{sha_365}" '
+            'mac_openssl --if has_broken_mac_openssl\n',
+            result_path.read_text(encoding="utf-8"),
+        )
+
+    def test_skips_drafts_prereleases_and_non_semver_tags(self):
         self.pages = {
             self.API_URL: (
                 [
@@ -256,6 +366,7 @@ class OpenSSLTests(unittest.TestCase):
                     _openssl_release("3.7.0", prerelease=True),
                     _openssl_release("3.7.0-alpha1", prerelease=True),
                     _openssl_release("3.9.0foo"),
+                    _openssl_release("1.1.1w"),
                     _openssl_release("3.6.5"),
                 ],
                 None,
@@ -264,76 +375,39 @@ class OpenSSLTests(unittest.TestCase):
         self.register_shasum("3.6.5")
 
         directory = add_cpython.OpenSSLVersionsDirectory()
-        release = directory.get_store_latest_release(3)
+        release = directory.get_store_latest_release(Version("3.6.0"))
         self.assertEqual(release.version, Version("3.6.5"))
         self.assertEqual(release.package_name, "openssl-3.6.5")
 
-    def test_legacy_major_1_letter_suffix_versions(self):
-        self.pages = {
-            self.API_URL: (
-                [
-                    _openssl_release("1.1.1v"),
-                    _openssl_release("1.1.1"),
-                    _openssl_release("1.1.1w"),
-                    _openssl_release("1.1.1a"),
-                    _openssl_release("1.1.1b"),
-                    _openssl_release("1.1.1z", tag_name="OpenSSL_1_1_1z"),
-                ],
-                None,
-            ),
-        }
-        self.register_shasum("1.1.1w")
-
-        directory = add_cpython.OpenSSLVersionsDirectory()
-        release = directory.get_store_latest_release(1)
-        self.assertEqual(release.package_name, "openssl-1.1.1w")
-        self.assertEqual(release.hash, self.SHA256)
-        self.assertEqual(directory.get_store_latest_release(1), release)
-
-        # Ensure letter patch suffixes outrank the bare base version (not PEP 440 alpha).
-        self.pages = {
-            self.API_URL: (
-                [
-                    _openssl_release("1.1.1"),
-                    _openssl_release("1.1.1a"),
-                ],
-                None,
-            ),
-        }
-        self.register_shasum("1.1.1a")
-        release_a = add_cpython.OpenSSLVersionsDirectory().get_store_latest_release(1)
-        self.assertEqual(release_a.package_name, "openssl-1.1.1a")
-
     def test_github_token_auth_header(self):
         self.pages = {
-            self.API_URL: ([_openssl_release("3.5.10")], self.PAGE2_URL),
-            self.PAGE2_URL: ([_openssl_release("3.6.5")], None),
+            self.API_URL: ([_openssl_release("3.5.10"), _openssl_release("3.6.5")], self.PAGE2_URL),
         }
         shasum_url = self.register_shasum("3.6.5")
 
         # Without GITHUB_TOKEN, no Authorization header is sent.
-        add_cpython.OpenSSLVersionsDirectory().get_store_latest_release(3)
-        api_req1, api_req2, sha_req = self.requests
-        self.assertEqual([api_req1.url, api_req2.url], [self.API_URL, self.PAGE2_URL])
-        self.assertNotIn("Authorization", api_req1.headers)
-        self.assertNotIn("Authorization", api_req2.headers)
+        add_cpython.OpenSSLVersionsDirectory().get_store_latest_release(Version("3.6.0"))
+        api_req, sha_req = self.requests
+        self.assertEqual(api_req.url, self.API_URL)
+        self.assertNotIn("Authorization", api_req.headers)
         self.assertEqual(sha_req.url, shasum_url)
         self.assertNotIn("Authorization", sha_req.headers)
 
-        # With GITHUB_TOKEN, Authorization is sent to GitHub API pages only.
+        # With GITHUB_TOKEN, Authorization is sent to the GitHub API request only.
         self.requests.clear()
         with patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_secret_token"}):
-            add_cpython.OpenSSLVersionsDirectory().get_store_latest_release(3)
-        api_req1, api_req2, sha_req = self.requests
-        self.assertEqual(api_req1.headers.get("Authorization"), "Bearer ghp_secret_token")
-        self.assertEqual(api_req2.headers.get("Authorization"), "Bearer ghp_secret_token")
+            add_cpython.OpenSSLVersionsDirectory().get_store_latest_release(Version("3.6.0"))
+        api_req, sha_req = self.requests
+        self.assertEqual(api_req.url, self.API_URL)
+        self.assertEqual(api_req.headers.get("Authorization"), "Bearer ghp_secret_token")
         self.assertEqual(sha_req.url, shasum_url)
         self.assertNotIn("Authorization", sha_req.headers)
 
-    def test_empty_page_stops_pagination(self):
+    def test_empty_page_returns_none_without_paginating(self):
         self.pages = {self.API_URL: ([], self.PAGE2_URL)}
-        with self.assertRaisesRegex(ValueError, "No OpenSSL 3.x release found"):
-            add_cpython.OpenSSLVersionsDirectory().get_store_latest_release(3)
+        self.assertIsNone(
+            add_cpython.OpenSSLVersionsDirectory().get_store_latest_release(Version("3.6.5"))
+        )
         self.assertEqual([r.url for r in self.requests], [self.API_URL])
 
 

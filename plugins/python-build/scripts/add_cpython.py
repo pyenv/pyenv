@@ -47,7 +47,7 @@ AUTO_ADD_VERSION_REF_RE = re.compile(
     r"refs/heads/auto_add/cpython/(?P<versions>\S+)$"
 )
 OPENSSL_RELEASE_TAG_RE = re.compile(
-    r"^openssl-(?P<version>(?P<major>\d+)\.\d+(?:\.\d+)*(?:[a-z]+\d*)?)$"
+    r"^openssl-(?P<version>\d+\.\d+(?:\.\d+)*)$"
 )
 
 T_THUNK=\
@@ -163,16 +163,20 @@ def adapt_script(version: packaging.version.Version,
                                  verify_py_suffix=verify_py_suffix)
 
         elif m:=re.match(r'\s*install_package\s+'
-                         r'"(?P<package>openssl-(?P<openssl_major>\d+)\.\S+)"\s+'
+                         r'"(?P<package>openssl-(?P<openssl_version>\d+\.\d+(?:\.\d+)*))"\s+'
                          r'"(?P<url>\S+)"\s.*$',
                          line):
-            item = VersionDirectory.openssl.get_store_latest_release(
-                int(m.group('openssl_major'))
-            )
-
-            line = Re.sub_groups(m,
-                               package=item.package_name,
-                               url=item.url + '#' + item.hash)
+            current_version = packaging.version.Version(m.group('openssl_version'))
+            item = VersionDirectory.openssl.get_store_latest_release(current_version)
+            if item is not None:
+                line = Re.sub_groups(m,
+                                     package=item.package_name,
+                                     url=item.url + '#' + item.hash)
+            else:
+                logger.info(
+                    f"No recent OpenSSL {current_version.major}.x release >= {current_version} "
+                    f"found; keeping {m.group('package')}"
+                )
 
         elif m:=re.match(r'\s*install_package\s+"(?P<package>readline-\S+)"\s+'
                        r'"(?P<url>\S+)"\s.*$',
@@ -619,20 +623,6 @@ class CPythonExistingScriptsDirectory(KeyedList[_CPythonExistingScriptInfo, pack
         return max(v for v in self if v.version < version)
 
 
-def _parse_openssl_version(version: str) -> packaging.version.Version:
-    # Legacy OpenSSL 0.x/1.x releases use trailing letters (e.g. 1.1.1w) as
-    # patch levels after the base release rather than PEP 440 prereleases.
-    if match := re.fullmatch(
-        r"(?P<base>(?P<major>\d+)\.\d+(?:\.\d+)*)(?P<patch>[a-z]+)",
-        version,
-    ):
-        if int(match.group("major")) < 3:
-            return packaging.version.Version(
-                f"{match.group('base')}+{match.group('patch')}"
-            )
-    return packaging.version.Version(version)
-
-
 class _OpenSSLVersionInfo(typing.NamedTuple):
     version: packaging.version.Version
     package_name: str
@@ -642,47 +632,60 @@ class _OpenSSLVersionInfo(typing.NamedTuple):
 class OpenSSLVersionsDirectory(KeyedList[_OpenSSLVersionInfo, packaging.version.Version]):
     key_field = "version"
 
-    def get_store_latest_release(self, major: int) \
-            -> _OpenSSLVersionInfo:
-        matching = [
-            release for release in self
-            if release.version.major == major
-        ]
-        if matching:
-            return max(matching, key=lambda release: release.version)
+    def __init__(self, seq=None):
+        super().__init__(seq)
+        self._releases: typing.Optional[
+            typing.List[typing.Tuple[packaging.version.Version, typing.Dict[str, typing.Any]]]
+        ] = None
+
+    def clear(self):
+        super().clear()
+        self._releases = None
+
+    def _fetch_releases(
+        self,
+    ) -> typing.List[typing.Tuple[packaging.version.Version, typing.Dict[str, typing.Any]]]:
+        if self._releases is not None:
+            return self._releases
 
         headers = None
         if token := os.environ.get("GITHUB_TOKEN"):
             headers = {"Authorization": f"Bearer {token}"}
 
-        candidates = []
-        url = "https://api.github.com/repos/openssl/openssl/releases?per_page=100"
-        while url:
-            response = Requests.get(url, headers=headers)
-            releases = response.json()
-            for release in releases:
-                if release['draft'] or release['prerelease']:
-                    continue
-                if not (match := OPENSSL_RELEASE_TAG_RE.fullmatch(release['tag_name'])):
-                    continue
-                if int(match.group('major')) != major:
-                    continue
-                try:
-                    release_version = _parse_openssl_version(match.group('version'))
-                except packaging.version.InvalidVersion:
-                    logger.debug(
-                        f"Ignoring OpenSSL release with unparseable tag: {release['tag_name']}"
-                    )
-                    continue
-                candidates.append((release_version, release))
-            if not releases:
-                break
-            url = response.links.get('next', {}).get('url')
+        response = Requests.get(
+            "https://api.github.com/repos/openssl/openssl/releases?per_page=100",
+            headers=headers,
+        )
+        releases = []
+        for release in response.json():
+            if release['draft'] or release['prerelease']:
+                continue
+            if not (match := OPENSSL_RELEASE_TAG_RE.fullmatch(release['tag_name'])):
+                continue
+            release_version = packaging.version.Version(match.group('version'))
+            releases.append((release_version, release))
 
+        self._releases = releases
+        return releases
+
+    def get_store_latest_release(
+        self,
+        min_version: packaging.version.Version,
+    ) -> typing.Optional[_OpenSSLVersionInfo]:
+        # Only inspect the first 100 releases and stay within the same major series
+        # without downgrading minor or patch (e.g. 3.6.5 -> 3.5.10).
+        candidates = [
+            (release_version, release)
+            for release_version, release in self._fetch_releases()
+            if release_version.major == min_version.major
+            and release_version >= min_version
+        ]
         if not candidates:
-            raise ValueError(f"No OpenSSL {major}.x release found")
+            return None
 
-        _, j_release = max(candidates, key=operator.itemgetter(0))
+        best_version, j_release = max(candidates, key=operator.itemgetter(0))
+        if best_version in self:
+            return self[best_version]
 
         # noinspection PyTypeChecker
         # urlparse can parse str as well as bytes
@@ -700,7 +703,7 @@ class OpenSSLVersionsDirectory(KeyedList[_OpenSSLVersionInfo, packaging.version.
         # but let's not rely on that
         # splitext doesn't work with a chained extension, it only splits off the last one
         package_name, package_version_str = re.match(r"([^-]+-(.*?))\.\D", package_filename).groups()
-        package_version = _parse_openssl_version(package_version_str)
+        package_version = packaging.version.Version(package_version_str)
 
         package_url = more_itertools.one(
             asset['browser_download_url']
@@ -709,7 +712,8 @@ class OpenSSLVersionsDirectory(KeyedList[_OpenSSLVersionInfo, packaging.version.
         )
 
         result = _OpenSSLVersionInfo(package_version, package_name, package_url, package_hash)
-        self.append(result)
+        if result.version not in self:
+            self.append(result)
 
         return result
 
