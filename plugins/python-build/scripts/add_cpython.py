@@ -13,7 +13,7 @@ import io
 import itertools
 import logging
 import operator
-import os.path
+import os
 import pathlib
 import pprint
 import re
@@ -47,7 +47,7 @@ AUTO_ADD_VERSION_REF_RE = re.compile(
     r"refs/heads/auto_add/cpython/(?P<versions>\S+)$"
 )
 OPENSSL_RELEASE_TAG_RE = re.compile(
-    r"^openssl-(?P<major>\d+)\.\d+(?:\.\d+)*(?:[a-z]+\d*)?$"
+    r"^openssl-(?P<version>\d+\.\d+(?:\.\d+)*)$"
 )
 
 T_THUNK=\
@@ -163,16 +163,20 @@ def adapt_script(version: packaging.version.Version,
                                  verify_py_suffix=verify_py_suffix)
 
         elif m:=re.match(r'\s*install_package\s+'
-                         r'"(?P<package>openssl-(?P<openssl_major>\d+)\.\S+)"\s+'
+                         r'"(?P<package>openssl-(?P<openssl_version>\d+\.\d+(?:\.\d+)*))"\s+'
                          r'"(?P<url>\S+)"\s.*$',
                          line):
-            item = VersionDirectory.openssl.get_store_latest_release(
-                int(m.group('openssl_major'))
-            )
-
-            line = Re.sub_groups(m,
-                               package=item.package_name,
-                               url=item.url + '#' + item.hash)
+            current_version = packaging.version.Version(m.group('openssl_version'))
+            item = VersionDirectory.openssl.get_store_latest_release(current_version)
+            if item is not None:
+                line = Re.sub_groups(m,
+                                     package=item.package_name,
+                                     url=item.url + '#' + item.hash)
+            else:
+                logger.info(
+                    f"No recent OpenSSL {current_version.major}.x release >= {current_version} "
+                    f"found; keeping {m.group('package')}"
+                )
 
         elif m:=re.match(r'\s*install_package\s+"(?P<package>readline-\S+)"\s+'
                        r'"(?P<url>\S+)"\s.*$',
@@ -253,14 +257,15 @@ def handle_version_patches(
     # in case there are patches for dependency packages as well
     previous_package_patches = new_patches / f"Python-{previous_version}"
     new_package_patches = new_patches / f"Python-{version}"
-    if is_prerelease_upgrade:
-        subprocess.check_call((
-            "git", "-C", OUT_DIR, "mv",
-            f"patches/{version}/Python-{previous_version}",
-            f"patches/{version}/Python-{version}",
-        ))
-    else:
-        previous_package_patches.rename(new_package_patches)
+    if previous_package_patches.exists():
+        if is_prerelease_upgrade:
+            subprocess.check_call((
+                "git", "-C", OUT_DIR, "mv",
+                f"patches/{version}/Python-{previous_version}",
+                f"patches/{version}/Python-{version}",
+            ))
+        else:
+            previous_package_patches.rename(new_package_patches)
 
     if uses_t_thunks(previous_version) and is_prerelease_upgrade:
         (patches_dir / f"{previous_version}t").unlink(missing_ok=True)
@@ -565,6 +570,12 @@ class CPythonAvailableVersionsDirectory(KeyedList[_CPythonAvailableVersionInfo, 
         # 'cuz we first call the function in refine mode.
         # Decide what's best to do if it starts to after a logic change.
         if not exact_download_found and refine_mode:
+            if not additional_versions_found:
+                logger.warning(
+                    f"Skipping {version}: no source downloads found at {entry.download_page_url}"
+                )
+                del self[version]
+                return
             actual_version = max(additional_versions_found.keys())
             logger.debug(f"Refining available version {version} to {actual_version}")
             del self[version]
@@ -581,7 +592,7 @@ class _CPythonExistingScriptInfo(typing.NamedTuple):
 
 class CPythonExistingScriptsDirectory(KeyedList[_CPythonExistingScriptInfo, packaging.version.Version]):
     key_field = "version"
-    _filename_pattern = r'^\d+\.\d+(?:(t?)(-\w+)|(.\d+((?:a|b|rc)\d)?(t?)))$'
+    _filename_pattern = r'^\d+\.\d+(?:(t?)(-\w+)|(\.\d+((?:a|b|rc)\d+)?(t?)))$'
 
     def populate(self):
         """
@@ -621,34 +632,60 @@ class _OpenSSLVersionInfo(typing.NamedTuple):
 class OpenSSLVersionsDirectory(KeyedList[_OpenSSLVersionInfo, packaging.version.Version]):
     key_field = "version"
 
-    def get_store_latest_release(self, major: int) \
-            -> _OpenSSLVersionInfo:
-        matching = [
-            release for release in self
-            if release.version.major == major
-        ]
-        if matching:
-            return max(matching, key=lambda release: release.version)
+    def __init__(self, seq=None):
+        super().__init__(seq)
+        self._releases: typing.Optional[
+            typing.List[typing.Tuple[packaging.version.Version, typing.Dict[str, typing.Any]]]
+        ] = None
 
-        url = "https://api.github.com/repos/openssl/openssl/releases"
-        while url:
-            response = Requests.get(url)
-            matching = [
-                release
-                for release in response.json()
-                if not release['draft']
-                and not release['prerelease']
-                and (match := OPENSSL_RELEASE_TAG_RE.fullmatch(
-                    release['tag_name']
-                ))
-                and int(match.group('major')) == major
-            ]
-            if matching:
-                j_release = matching[0]
-                break
-            url = response.links.get('next', {}).get('url')
-        else:
-            raise ValueError(f"No OpenSSL {major}.x release found")
+    def clear(self):
+        super().clear()
+        self._releases = None
+
+    def _fetch_releases(
+        self,
+    ) -> typing.List[typing.Tuple[packaging.version.Version, typing.Dict[str, typing.Any]]]:
+        if self._releases is not None:
+            return self._releases
+
+        headers = None
+        if token := os.environ.get("GITHUB_TOKEN"):
+            headers = {"Authorization": f"Bearer {token}"}
+
+        response = Requests.get(
+            "https://api.github.com/repos/openssl/openssl/releases?per_page=100",
+            headers=headers,
+        )
+        releases = []
+        for release in response.json():
+            if release['draft'] or release['prerelease']:
+                continue
+            if not (match := OPENSSL_RELEASE_TAG_RE.fullmatch(release['tag_name'])):
+                continue
+            release_version = packaging.version.Version(match.group('version'))
+            releases.append((release_version, release))
+
+        self._releases = releases
+        return releases
+
+    def get_store_latest_release(
+        self,
+        min_version: packaging.version.Version,
+    ) -> typing.Optional[_OpenSSLVersionInfo]:
+        # Only inspect the first 100 releases and stay within the same major series
+        # without downgrading minor or patch (e.g. 3.6.5 -> 3.5.10).
+        candidates = [
+            (release_version, release)
+            for release_version, release in self._fetch_releases()
+            if release_version.major == min_version.major
+            and release_version >= min_version
+        ]
+        if not candidates:
+            return None
+
+        best_version, j_release = max(candidates, key=operator.itemgetter(0))
+        if best_version in self:
+            return self[best_version]
 
         # noinspection PyTypeChecker
         # urlparse can parse str as well as bytes
@@ -675,7 +712,8 @@ class OpenSSLVersionsDirectory(KeyedList[_OpenSSLVersionInfo, packaging.version.
         )
 
         result = _OpenSSLVersionInfo(package_version, package_name, package_url, package_hash)
-        self.append(result)
+        if result.version not in self:
+            self.append(result)
 
         return result
 
@@ -833,8 +871,8 @@ class Url:
 
 class Requests:
     @staticmethod
-    def get(url: str, *, session=None, stream=False) -> requests.Response:
-        response = (session or requests).get(url, timeout=30, stream=stream)
+    def get(url: str, *, session=None, stream=False, headers=None) -> requests.Response:
+        response = (session or requests).get(url, timeout=30, stream=stream, headers=headers)
         response.raise_for_status()
         return response
 
