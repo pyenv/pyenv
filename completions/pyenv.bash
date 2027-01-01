@@ -18,9 +18,15 @@ _pyenv() {
     local candidate
     while IFS= read -r candidate; do
       [[ -n $candidate ]] || continue
-      # Readline handles an opening quote. Otherwise escape the argument.
+      # Readline supplies the closing quote. Escape the contents for that context.
       case "$word" in
-        \"*|\'*) ;;
+        \"*)
+          candidate=${candidate//\\/\\\\}
+          candidate=${candidate//\"/\\\"}
+          candidate=${candidate//\$/\\\$}
+          candidate=${candidate//\`/\\\`}
+          ;;
+        \'*) candidate=${candidate//\'/\'\\\'\'} ;;
         *) printf -v candidate '%q' "$candidate" ;;
       esac
       COMPREPLY+=("$candidate")

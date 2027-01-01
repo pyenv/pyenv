@@ -73,6 +73,24 @@ my tool
 OUT
 }
 
+@test "escapes shim names for the opening quote (bash)" {
+  mkdir -p "$PYENV_ROOT/shims"
+  touch "$PYENV_ROOT/shims/"'double "a" $5 \tool `b`' "$PYENV_ROOT/shims/single friend's tool"
+
+  run "$BASH" -c '
+    . "$_PYENV_INSTALL_PREFIX/completions/pyenv.bash"
+    for prefix; do
+      COMP_WORDS=(pyenv exec "$prefix") COMP_CWORD=2
+      _pyenv
+      printf "%s\n" "${COMPREPLY[@]}"
+    done' bash '"double' "'single"
+  assert_success
+  assert_output <<'OUT'
+double \"a\" \$5 \\tool \`b\`
+single friend'\''s tool
+OUT
+}
+
 @test "forwards extra arguments" {
   create_command "pyenv-hello" "#!$BASH
 # provide pyenv completions
