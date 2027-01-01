@@ -336,6 +336,11 @@ enable caching by just creating that directory.
 The name of the would-be cached file is reported by Pyenv in the "Downloading &lt;filename&gt;..." message.
 It's possible to warm up the cache by manually putting the file there under an appropriate name.
 
+The files of rolling releases such as `miniconda3-latest` always have the same name. If there's one in the cache,
+Python-build asks the server if there's a newer version, and only downloads the file again if there is.
+A custom definition can declare itself a rolling release with `export PYTHON_BUILD_ROLLING_RELEASE=1`.
+This has no effect on files with a checksum.
+
 ### Keeping the build directory after installation
 
 Both `python-build` and `pyenv install` accept the `-k` or `--keep` flag, which

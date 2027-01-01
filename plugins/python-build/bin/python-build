@@ -423,6 +423,11 @@ verify_checksum() {
   fi
 }
 
+# Usage:
+# http head <url>
+# http get <url> [<file> [<if_newer>]]
+# If <if_newer> is not empty, only downloads if there's no <file> yet or if the one on the server is newer,
+# and sets the file's modification time to the one that the server reports to be able to tell the next time.
 http() {
   local method="$1"
   [ -n "$2" ] || return 1
@@ -493,8 +498,10 @@ http_get_aria2c() {
   # But need to make the interval reasonable because each summary is
   # several lines long which, made too often, becomes obnoxious.
   [ -t 3 ] && aria2c_progress="--summary-interval=5"
+  local -a if_newer=()
+  if [[ -n $3 && -z $aria2c_is_snap ]]; then if_newer=(--conditional-get=true --remote-time=true); fi
   local cmd
-  cmd=(aria2c --allow-overwrite=true --no-conf=true -d "${dir_out}" -o "${out}" ${aria2c_progress:+"$aria2c_progress"} ${ARIA2_OPTS[@]+"${ARIA2_OPTS[@]}"} "$1")
+  cmd=(aria2c --allow-overwrite=true --no-conf=true -d "${dir_out}" -o "${out}" ${if_newer[@]+"${if_newer[@]}"} ${aria2c_progress:+"$aria2c_progress"} ${ARIA2_OPTS[@]+"${ARIA2_OPTS[@]}"} "$1")
 
   if [ -t 3 ]; then
     "${cmd[@]}" 2>&1 | interactive_output
@@ -531,8 +538,13 @@ http_get_curl() {
   if [ -t 3 ]; then
     curl_progress="--no-silent"
   fi
+  local -a if_newer=()
+  if [[ -n $3 ]]; then
+    if_newer=(-R)
+    if [[ -e $2 ]]; then if_newer+=(-z "$2"); fi
+  fi
   local cmd
-  cmd=(curl -q -o "${out:--}" -sSLf ${CURL_OPTS[@]+"${CURL_OPTS[@]}"} ${curl_progress:+"$curl_progress"} "$1")
+  cmd=(curl -q -o "${out:--}" -sSLf ${if_newer[@]+"${if_newer[@]}"} ${CURL_OPTS[@]+"${CURL_OPTS[@]}"} ${curl_progress:+"$curl_progress"} "$1")
   if [ -t 3 ]; then
     exec 5>&1
     "${cmd[@]}" 3>&1 1>&5 2>&3 3>&- | interactive_output
@@ -555,8 +567,11 @@ http_get_wget() {
   if [ -t 3 ] && wget --show-progress --version >/dev/null 2>&1; then
     wget_progress=(-nv --show-progress --progress=bar:force:noscroll)
   fi
+  local -a wget_output=(-O "${2:--}")
+  # `-N` is incompatible with `-O`, so it can only be used if the file is called the same as in the URL
+  if [[ -n $3 && ${1##*/} == "$2" ]]; then wget_output=(-N); fi
   local cmd
-  cmd=(wget ${WGET_OPTS[@]+"${WGET_OPTS[@]}"} "${wget_progress[@]}" -O "${2:--}" "$1")
+  cmd=(wget ${WGET_OPTS[@]+"${WGET_OPTS[@]}"} "${wget_progress[@]}" "${wget_output[@]}" "$1")
   if [ -t 3 ]; then
     exec 5>&1
     "${cmd[@]}" 3>&1 1>&5 2>&3 3>&- | interactive_output
@@ -650,6 +665,13 @@ fetch_nightly_tarball() {
   fi
 }
 
+# Whether there can be a newer version with the same URL and file name.
+# Definitions declare this with PYTHON_BUILD_ROLLING_RELEASE. A file with a checksum never changes
+is_rolling_release() {
+  local checksum="$1"
+  [ -n "$PYTHON_BUILD_ROLLING_RELEASE" ] && [ -z "$checksum" ]
+}
+
 reuse_existing_tarball() {
   local package_filename="$1"
   local checksum="$2"
@@ -664,6 +686,8 @@ reuse_existing_tarball() {
   local cached_package_filename="${PYTHON_BUILD_CACHE_PATH}/$package_filename"
 
   [ -e "$cached_package_filename" ] || return 1
+  # Only the server knows if it's still current, see download_tarball
+  if is_rolling_release "$checksum"; then return 1; fi
   verify_checksum "$cached_package_filename" "$checksum" >&4 2>&1 || return 1
   ln -s "$cached_package_filename" "$package_filename" >&4 2>&1 || return 1
 }
@@ -679,10 +703,20 @@ download_tarball() {
 
   local package_filename="$2"
   local checksum="$3"
+  local cached_package_filename="${PYTHON_BUILD_CACHE_PATH}/$package_filename"
+  local if_newer=
 
   echo "-> $package_url" >&2
 
-  if http get "$package_url" "$package_filename" >&4 2>&1; then
+  if is_rolling_release "$checksum"; then
+    if_newer=1
+    # Work on a copy so that a failed download doesn't damage the cached file
+    if [ -n "$PYTHON_BUILD_CACHE_PATH" ] && [ -e "$cached_package_filename" ]; then
+      cp -p "$cached_package_filename" "$package_filename" >&4 2>&1 || return 1
+    fi
+  fi
+
+  if http get "$package_url" "$package_filename" "$if_newer" >&4 2>&1; then
     verify_checksum "$package_filename" "$checksum" >&4 2>&1 || return 1
   else
     echo "error: failed to download $package_filename" >&2
@@ -690,7 +724,6 @@ download_tarball() {
   fi
 
   if [ -n "$PYTHON_BUILD_CACHE_PATH" ]; then
-    local cached_package_filename="${PYTHON_BUILD_CACHE_PATH}/$package_filename"
     { mv "$package_filename" "$cached_package_filename"
       ln -s "$cached_package_filename" "$package_filename"
     } >&4 2>&1 || return 1

@@ -1,4 +1,5 @@
 export CONDA_PLUGINS_AUTO_ACCEPT_TOS=true
+export PYTHON_BUILD_ROLLING_RELEASE=1
 case "$(anaconda_architecture 2>/dev/null || true)" in
 "Linux-x86" )
   install_script "Miniconda3-latest-Linux-x86" "https://repo.continuum.io/miniconda/Miniconda3-latest-Linux-x86.sh" "miniconda" verify_py3_latest
