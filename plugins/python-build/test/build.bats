@@ -370,6 +370,52 @@ make install
 OUT
 }
 
+assert_ctypes_library_path() {
+  local os="$1"
+  local brew_prefix="$2"
+  local expected="$3"
+  local macholib="$PYTHON_BUILD_CACHE_PATH/Python-3.6.2/Lib/ctypes/macholib"
+  mkdir -p "$macholib"
+  echo '    "/usr/local/lib",' > "$macholib/dyld.py"
+  cached_tarball "Python-3.6.2"
+
+  executable "$BATS_TEST_TMPDIR/bin/brew" <<OUT
+#!$BASH
+[ "\$*" = '--prefix' ] && echo '$brew_prefix'
+OUT
+  stub uname "-s : echo $os"
+  stub sw_vers '-productVersion : echo 14.0'
+  stub "$MAKE" \
+    " : true" \
+    "install : grep -r '' Lib > '$INSTALL_ROOT/build.log'"
+  export PYTHON_BUILD_USE_HOMEBREW=1
+  # With XCode SDK, Homebrew's paths are added even if it's at /usr/local
+  export SDKROOT="$BATS_TEST_TMPDIR"
+
+  run_inline_definition <<DEF
+osx_using_default_compiler() { return 0; }
+install_package "Python-3.6.2" "http://python.org/ftp/python/3.6.2/Python-3.6.2.tar.gz"
+DEF
+  assert_success
+
+  unstub uname
+  unstub make
+
+  assert_build_log <<<"Lib/ctypes/macholib/dyld.py:$expected"
+}
+
+@test "homebrew with uncommon prefix is added to ctypes library search path in MacOS" {
+  assert_ctypes_library_path Darwin /opt/homebrew '    "/opt/homebrew/lib", "/usr/local/lib",'
+}
+
+@test "homebrew at /usr/local is not added to ctypes library search path again" {
+  assert_ctypes_library_path Darwin /usr/local '    "/usr/local/lib",'
+}
+
+@test "homebrew is not added to MacOS ctypes library search path in Linux" {
+  assert_ctypes_library_path Linux /home/linuxbrew/.linuxbrew '    "/usr/local/lib",'
+}
+
 @test "Macports are used in MacOS if Homebrew was not picked" {
   cached_tarball "Python-3.6.2"
 

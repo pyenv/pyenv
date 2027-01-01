@@ -141,6 +141,7 @@ Set `PYTHON_BUILD_USE_HOMEBREW` or `PYTHON_BUILD_SKIP_HOMEBREW` to override this
 
 When Homebrew is used, its `include` and `lib` paths are added to compiler search path (the latter is also set as `rpath`),
 and also Python dependencies that are typically keg-only are searched for in the Homebrew installation and added individually.
+In MacOS, the `lib` path is also added to the search path of `ctypes.util.find_library()`.
 
 **NOTE:** Homebrew is not used in Linux by default because it's rolling-release which causes a problem.
 Upgrading a Python dependency in Homebrew to a new major version (that `brew` does without warning)
