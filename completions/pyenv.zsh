@@ -5,6 +5,8 @@ fi
 compctl -K _pyenv pyenv
 
 _pyenv() {
+  # The array handling below breaks with e.g. `ksh_arrays' set in the user's shell
+  emulate -L zsh
   local words completions
   read -cA words
 

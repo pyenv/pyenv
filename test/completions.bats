@@ -72,6 +72,34 @@ world
 OUT
 }
 
+@test "completes commands and arguments (zsh with ksh_arrays)" {
+  command -v zsh >/dev/null || skip "-- zsh not installed"
+  create_command "pyenv-hello" "#!$BASH
+# Provide pyenv completions
+if [[ \$1 = --complete ]]; then
+  shift
+  printf 'arg:%s\n' \"\$@\"
+fi"
+  # `read -c' only works when called by the line editor
+  run zsh -dfi -c '
+    setopt ksh_arrays
+    source "$_PYENV_INSTALL_PREFIX/completions/pyenv.zsh"
+    read() { words=("${line[@]}"); }
+    line=(pyenv hel); _pyenv
+    [[ " ${reply[*]} " == *" hello "* ]] && echo "has hello"
+    line=(pyenv hello happy world ""); _pyenv
+    print -l -- "${reply[@]}"
+    [[ -o ksh_arrays ]] && echo "ksh_arrays still set"'
+  assert_success
+  assert_output <<OUT
+has hello
+--help
+arg:happy
+arg:world
+ksh_arrays still set
+OUT
+}
+
 @test "completes by prefix (pwsh)" {
   command -v pwsh >/dev/null || skip "-- pwsh not installed"
   create_command "pyenv-lo" "#!$BASH"
