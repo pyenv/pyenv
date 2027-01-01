@@ -207,44 +207,49 @@ function pyenv_root_is_default() {
   [[ -n ${HOME:-} && ${PYENV_ROOT} == "${HOME}/.pyenv" ]]
 }
 
+# The escape_for_* functions store the result in the variable named by $1 rather than print it,
+# to save a subshell per call.
+
 # Escape a value for inclusion inside double quotes in a POSIX shell script.
 function escape_for_double_quoted_posix() {
-  local s="$1"
+  local s="$2"
   s="${s//\\/\\\\}"
   s="${s//\"/\\\"}"
   s="${s//\$/\\\$}"
   s="${s//\`/\\\`}"
-  printf '%s' "$s"
+  printf -v "$1" '%s' "$s"
 }
 
 # Escape a value for inclusion inside double quotes in a fish script.
 function escape_for_double_quoted_fish() {
-  local s="$1"
+  local s="$2"
   s="${s//\\/\\\\}"
   s="${s//\"/\\\"}"
   s="${s//\$/\\\$}"
-  printf '%s' "$s"
+  printf -v "$1" '%s' "$s"
 }
 
 # Escape a value for inclusion inside single quotes in a PowerShell script.
 function escape_for_single_quoted_pwsh() {
-  local s="$1"
+  local s="$2"
   # Bash 3.2 (macOS / CI docker): avoid \' in ${//} replacement —
   # it becomes a literal backslash. Double single-quotes via a var instead.
   local q="'"
   s="${s//${q}/${q}${q}}"
-  printf '%s' "$s"
+  printf -v "$1" '%s' "$s"
 }
 
 # Emit the PYENV_ROOT assignment line for tips/--install (posix|fish|pwsh).
 # Portable default keeps $HOME / $Env:HOME; custom roots are quoted per target shell.
 function print_pyenv_root_assignment() {
+  local escaped
   case "$1" in
   posix )
     if pyenv_root_is_default; then
       echo 'export PYENV_ROOT="$HOME/.pyenv"'
     else
-      printf 'export PYENV_ROOT="%s"\n' "$(escape_for_double_quoted_posix "${PYENV_ROOT}")"
+      escape_for_double_quoted_posix escaped "${PYENV_ROOT}"
+      printf 'export PYENV_ROOT="%s"\n' "$escaped"
     fi
     ;;
   fish )
@@ -252,7 +257,8 @@ function print_pyenv_root_assignment() {
       # Keep master's expandable $HOME form (fish expands unquoted $HOME).
       echo 'set -Ux PYENV_ROOT $HOME/.pyenv'
     else
-      printf 'set -Ux PYENV_ROOT "%s"\n' "$(escape_for_double_quoted_fish "${PYENV_ROOT}")"
+      escape_for_double_quoted_fish escaped "${PYENV_ROOT}"
+      printf 'set -Ux PYENV_ROOT "%s"\n' "$escaped"
     fi
     ;;
   pwsh )
@@ -260,7 +266,8 @@ function print_pyenv_root_assignment() {
       echo '$Env:PYENV_ROOT="$Env:HOME/.pyenv"'
     else
       # Single-quoted PowerShell literal: no $ / backtick expansion.
-      printf "\$Env:PYENV_ROOT='%s'\n" "$(escape_for_single_quoted_pwsh "${PYENV_ROOT}")"
+      escape_for_single_quoted_pwsh escaped "${PYENV_ROOT}"
+      printf "\$Env:PYENV_ROOT='%s'\n" "$escaped"
     fi
     ;;
   * )
@@ -484,22 +491,26 @@ function init_dirs() {
 }
 
 function print_path() {
+  local escaped
   # if no_push_path is set, guard the PATH manipulation with a check on whether
   # the shim is already in the PATH.
   if [ -n "$no_push_path" ]; then
     case "$shell" in
       fish )
-          echo 'if not contains -- "'"${PYENV_ROOT}/shims"'" $PATH'
+          escape_for_double_quoted_fish escaped "${PYENV_ROOT}/shims"
+          printf 'if not contains -- "%s" $PATH\n' "$escaped"
           print_path_prepend_shims
           echo 'end'
           ;;
       pwsh )
-          echo 'if ( $Env:PATH -notmatch "'"${PYENV_ROOT}/shims"'" ) {'
+          escape_for_single_quoted_pwsh escaped "${PYENV_ROOT}/shims"
+          printf "if ( \$Env:PATH -notmatch [regex]::Escape('%s') ) {\n" "$escaped"
           print_path_prepend_shims
           echo '}'
           ;;
       * )
-          echo 'if [[ ":$PATH:" != *'\':"${PYENV_ROOT}"/shims:\''* ]]; then'
+          escape_for_double_quoted_posix escaped "${PYENV_ROOT}/shims"
+          printf 'if [[ ":$PATH:" != *":%s:"* ]]; then\n' "$escaped"
           print_path_prepend_shims
           echo 'fi'
           ;;
@@ -507,16 +518,19 @@ function print_path() {
   else
     case "$shell" in
       fish )
-        echo 'while set pyenv_index (contains -i -- "'"${PYENV_ROOT}/shims"'" $PATH)'
+        escape_for_double_quoted_fish escaped "${PYENV_ROOT}/shims"
+        printf 'while set pyenv_index (contains -i -- "%s" $PATH)\n' "$escaped"
         echo 'set -eg PATH[$pyenv_index]; end; set -e pyenv_index'
         print_path_prepend_shims
         ;;
       pwsh )
-        echo '$Env:PATH="$(($Env:PATH -split '"':'"' | where { -not ($_ -match '"'${PYENV_ROOT}/shims'"') }) -join '"':'"')"'
+        escape_for_single_quoted_pwsh escaped "${PYENV_ROOT}/shims"
+        printf "\$Env:PATH=\"\$((\$Env:PATH -split ':' | where { -not (\$_ -match [regex]::Escape('%s')) }) -join ':')\"\n" "$escaped"
         print_path_prepend_shims
         ;;
       zsh )
-        echo 'path=("${(@)path[@]:#"${PYENV_ROOT}/shims"}")'
+        escape_for_double_quoted_posix escaped "${PYENV_ROOT}/shims"
+        printf 'path=("${(@)path[@]:#"%s"}")\n' "$escaped"
         print_path_prepend_shims
         ;;
       * )
@@ -529,9 +543,10 @@ function print_path() {
         # --norc negates this behavior of such a customized Bash.
         echo 'PATH="$(bash --norc -ec '\''IFS=:; paths=($PATH); '
         echo 'for i in ${!paths[@]}; do '
-        echo 'if [[ ${paths[i]} == "'\'\'"${PYENV_ROOT}/shims"\'\''" ]]; then unset '\'\\\'\''paths[i]'\'\\\'\''; '
+        echo 'if [[ ${paths[i]} == "$1" ]]; then unset '\'\\\'\''paths[i]'\'\\\'\''; '
         echo 'fi; done; '
-        echo 'echo "${paths[*]}"'\'')"'
+        escape_for_double_quoted_posix escaped "${PYENV_ROOT}/shims"
+        printf 'echo "${paths[*]}"'\'' bash "%s")"\n' "$escaped"
         print_path_prepend_shims
         ;;
     esac
@@ -539,15 +554,19 @@ function print_path() {
 }
 
 function print_path_prepend_shims() {
+  local escaped
     case "$shell" in
       fish )
-          echo 'set -gx PATH '\'"${PYENV_ROOT}/shims"\'' $PATH'
+          escape_for_double_quoted_fish escaped "${PYENV_ROOT}/shims"
+          printf 'set -gx PATH "%s" $PATH\n' "$escaped"
           ;;
       pwsh )
-          echo '$Env:PATH="'"${PYENV_ROOT}"'/shims:$Env:PATH"'
+          escape_for_single_quoted_pwsh escaped "${PYENV_ROOT}/shims"
+          printf "\$Env:PATH='%s:' + \$Env:PATH\n" "$escaped"
           ;;
       * )
-          echo 'export PATH="'"${PYENV_ROOT}"'/shims:${PATH}"'
+          escape_for_double_quoted_posix escaped "${PYENV_ROOT}/shims"
+          printf 'export PATH="%s:${PATH}"\n' "$escaped"
           ;;
     esac
 }
