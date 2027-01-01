@@ -5,6 +5,8 @@ setup() {
 
   export PYTHON_BUILD_CURL_OPTS=
   export PYTHON_BUILD_HTTP_CLIENT="curl"
+  unset PYTHON_BUILD_STRICT
+  unset PYTHONSTRICTEXTENSIONBUILD
 
   export PYENV_TEST_DIR="${BATS_TEST_TMPDIR}/pyenv"
   export FIXTURE_ROOT="${BATS_TEST_DIRNAME}/fixtures"
@@ -54,9 +56,14 @@ unstub() {
 }
 
 run_inline_definition() {
+  local -a args=()
+  while [ "$#" -gt 0 ] && [ "${1#-}" != "$1" ]; do
+    args[${#args[@]}]="$1"
+    shift 1
+  done
   local definition="${BATS_TEST_TMPDIR}/build-definition"
   cat > "$definition"
-  run python-build "$definition" "${1:-$INSTALL_ROOT}"
+  run python-build ${args[@]+"${args[@]}"} "$definition" "${1:-$INSTALL_ROOT}"
 }
 
 install_fixture() {
