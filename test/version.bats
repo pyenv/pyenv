@@ -11,6 +11,15 @@ _setup() {
   cd "$PYENV_TEST_DIR"
 }
 
+@test "completions include --bare without resolving the selected version" {
+  PYENV_VERSION=missing run pyenv-completions version
+  assert_success
+  assert_output <<OUT
+--help
+--bare
+OUT
+}
+
 @test "no version selected" {
   assert [ ! -d "${PYENV_ROOT}/versions" ]
   run pyenv-version
