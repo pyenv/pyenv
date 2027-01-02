@@ -63,6 +63,21 @@ OUT
   assert_success "3.3"
 }
 
+@test "bare listings don't resolve paths unless filtering an alias" {
+  create_version "3.3"
+  create_stub readlink 'echo "unexpected readlink: $*" >&2'
+
+  run pyenv-versions --bare --skip-aliases
+  assert_success "3.3"
+
+  create_alias "current" "3.3"
+  run pyenv-versions --bare
+  assert_success <<OUT
+3.3
+current
+OUT
+}
+
 @test "version with glob characters is handled correctly" {
   stub_system_python
   create_version "[1-9].?*"

@@ -70,7 +70,7 @@ if [[ -n "$known" ]]; then
   exec pyenv-install --list ${bare:+--bare}
 fi
 
-if ! enable -f "${BASH_SOURCE%/*}"/pyenv-realpath.dylib realpath 2>/dev/null; then
+if [[ -n $skip_aliases ]] && ! enable -f "${BASH_SOURCE%/*}"/pyenv-realpath.dylib realpath 2>/dev/null; then
   if [ -n "${PYENV_NATIVE_EXT:-}" ]; then
     echo "pyenv: failed to load \`realpath' builtin" >&2
     exit 1
@@ -101,10 +101,6 @@ if ! enable -f "${BASH_SOURCE%/*}"/pyenv-realpath.dylib realpath 2>/dev/null; th
     echo "${PWD}/$name"
     )
   }
-fi
-
-if [ -d "$versions_dir" ]; then
-  real_versions_dir="$(realpath "$versions_dir")"
 fi
 
 if ((${BASH_VERSINFO[0]} > 3)); then
@@ -200,9 +196,13 @@ fi
 # $versions_dir and its entries may be symlinks but this should not matter.
 # So walk the logical structure --
 # but to compare whether one is a descendant of the other, use real structure.
+real_versions_dir=
 for path in ${versions_dir_entries[@]+"${versions_dir_entries[@]}"}; do
   if [ -d "$path" ]; then
     if [[ -n $skip_aliases && -L $path ]]; then
+      if [[ -z $real_versions_dir ]]; then
+        real_versions_dir="$(realpath "$versions_dir")"
+      fi
       target="$(realpath "${real_versions_dir}/${path##*/}")"
       [ "${target%/*}" == "$real_versions_dir" ] && continue
       [ "${target%/*/envs/*}" == "$real_versions_dir" ] && continue
