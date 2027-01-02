@@ -104,16 +104,19 @@ for version in ${versions[@]+"${versions[@]}"} "$system"; do
   fi
 done
 
-OLDIFS="$IFS"
-IFS=$'\n' scripts=(`pyenv-hooks which`)
-IFS="$OLDIFS"
+source "${BASH_SOURCE%/*}/../lib/pyenv-hooks.bash"
+pyenv_hook_scripts which
+scripts=(${PYENV_HOOK_SCRIPTS[@]+"${PYENV_HOOK_SCRIPTS[@]}"})
 
 # Resolve $version for hooks
 # If the search failed, it may not make much sense (it's the last version tried)
 # but hook may expect it anyway.
 # XXX: pass '' if the search failed?
 if [[ -n ${scripts[0]:-} && -n $version_path ]]; then
-  version="$(basename "$version_path")"
+  # what `basename "$version_path"' would print
+  version="$version_path"
+  while [[ $version == */ ]]; do version="${version%/}"; done
+  version="${version##*/}"
 fi
 unset version_path
 
