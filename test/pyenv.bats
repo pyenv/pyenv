@@ -91,3 +91,68 @@ load test_helper
     PWD=. run pyenv echo PWD
     assert_success "$BATS_TEST_TMPDIR"
 }
+
+@test "PYENV_HOOK_PATH includes plugin hooks in install prefix after PYENV_ROOT plugins" {
+  local install_prefix="${BATS_TEST_TMPDIR}/install-prefix"
+  mkdir -p "${install_prefix}/libexec" \
+    "${install_prefix}/plugins/sys-plugin/etc/pyenv.d" \
+    "${PYENV_ROOT}/plugins/user-plugin/etc/pyenv.d"
+  cp "${BATS_TEST_DIRNAME%/*}/libexec/pyenv" "${install_prefix}/libexec/pyenv"
+  if [ -f "${BATS_TEST_DIRNAME%/*}/libexec/pyenv-realpath.dylib" ]; then
+    cp "${BATS_TEST_DIRNAME%/*}/libexec/pyenv-realpath.dylib" "${install_prefix}/libexec/"
+  fi
+
+  unset PYENV_HOOK_PATH
+  run "${install_prefix}/libexec/pyenv" echo -F: "PYENV_HOOK_PATH"
+  assert_success
+  assert_line 0 "${PYENV_ROOT}/pyenv.d"
+  assert_line 1 "${install_prefix}/pyenv.d"
+  assert_line 6 "${PYENV_ROOT}/plugins/user-plugin/etc/pyenv.d"
+  assert_line 7 "${install_prefix}/plugins/sys-plugin/etc/pyenv.d"
+}
+
+@test "PYENV_HOOK_PATH does not duplicate plugin hooks when PYENV_ROOT equals install prefix" {
+  local install_prefix="${BATS_TEST_TMPDIR}/install-prefix"
+  mkdir -p "${install_prefix}/libexec" \
+    "${install_prefix}/plugins/sys-plugin/etc/pyenv.d"
+  cp "${BATS_TEST_DIRNAME%/*}/libexec/pyenv" "${install_prefix}/libexec/pyenv"
+  if [ -f "${BATS_TEST_DIRNAME%/*}/libexec/pyenv-realpath.dylib" ]; then
+    cp "${BATS_TEST_DIRNAME%/*}/libexec/pyenv-realpath.dylib" "${install_prefix}/libexec/"
+  fi
+
+  unset PYENV_HOOK_PATH
+  PYENV_ROOT="$install_prefix" run "${install_prefix}/libexec/pyenv" echo -F: "PYENV_HOOK_PATH"
+  assert_success
+  local count=0 line
+  for line in "${lines[@]}"; do
+    if [ "$line" = "${install_prefix}/plugins/sys-plugin/etc/pyenv.d" ]; then
+      count=$((count + 1))
+    fi
+  done
+  assert_equal 1 "$count"
+}
+
+@test "PYENV_HOOK_PATH does not duplicate plugin hooks when PYENV_ROOT symlinks to install prefix" {
+  local install_prefix="${BATS_TEST_TMPDIR}/install-prefix"
+  local root_link="${BATS_TEST_TMPDIR}/pyenv-root-link"
+  mkdir -p "${install_prefix}/libexec" \
+    "${install_prefix}/plugins/sys-plugin/etc/pyenv.d"
+  cp "${BATS_TEST_DIRNAME%/*}/libexec/pyenv" "${install_prefix}/libexec/pyenv"
+  if [ -f "${BATS_TEST_DIRNAME%/*}/libexec/pyenv-realpath.dylib" ]; then
+    cp "${BATS_TEST_DIRNAME%/*}/libexec/pyenv-realpath.dylib" "${install_prefix}/libexec/"
+  fi
+  ln -s "$install_prefix" "$root_link"
+
+  unset PYENV_HOOK_PATH
+  PYENV_ROOT="$root_link" run "${install_prefix}/libexec/pyenv" echo -F: "PYENV_HOOK_PATH"
+  assert_success
+  local count=0 line
+  for line in "${lines[@]}"; do
+    case "$line" in
+    */plugins/sys-plugin/etc/pyenv.d )
+      count=$((count + 1))
+      ;;
+    esac
+  done
+  assert_equal 1 "$count"
+}
