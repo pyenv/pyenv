@@ -58,17 +58,15 @@ IFS=$'\n'
             echo "$prefix"
             exit $exitcode;
         fi
-        # Same as `pyenv-versions --bare --skip-envs` but listed in Bash
-        # since this runs on every shim call if a prefix is selected.
-        # No need for its version sort: the matches are sorted below.
+        # Launching `pyenv-versions --bare --skip-envs' on every shim call is slow,
+        # and its sorting is not needed here.
         DEFINITION_CANDIDATES=()
-        shopt -s dotglob nullglob
+        shopt -s dotglob
         set +f
         for candidate in "$PYENV_ROOT/versions/"*; do
             [[ -d $candidate ]] && DEFINITION_CANDIDATES+=("${candidate##*/}")
         done
         set -f
-        shopt -u dotglob nullglob
     else
         DEFINITION_CANDIDATES=( $(pyenv-install --list --bare) )
     fi
