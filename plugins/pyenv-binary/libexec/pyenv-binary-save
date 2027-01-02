@@ -107,7 +107,7 @@ system_deps() {
     for f in "${prefix}"/bin/python*; do
       [ -f "$f" ] || continue
       # The glob also matches scripts such as python3-config.
-      if LC_ALL=C read -r -n 2 header < "$f" && [ "$header" = '#!' ]; then
+      if read -r -n 2 header < "$f" && [ "$header" = '#!' ]; then
         continue
       fi
       printf '%s\n' "$f"
