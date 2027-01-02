@@ -195,6 +195,38 @@ STUB
   refute_line "--set-rpath ${BATS_TEST_TMPDIR}/prefix/lib ${lib}/site-packages/numpy/_multiarray.so"
 }
 
+@test "relocates script interpreters and build metadata on Linux" {
+  local prefix="${BATS_TEST_TMPDIR}/prefix"
+  local old="/build/2.7.18"
+  stub_patchelf
+  create_interpreter
+  printf '#!%s/bin/python2.7\n' "$old" > "${prefix}/bin/pip"
+  chmod +x "${prefix}/bin/pip"
+  mkdir -p "${prefix}/lib/pkgconfig"
+  printf 'prefix=%s\n' "$old" > "${prefix}/lib/pkgconfig/python.pc"
+
+  run pyenv-binary-relocate "$prefix" "$old"
+  assert_success
+  [ -x "${prefix}/bin/pip" ]
+  run cat "${prefix}/bin/pip"
+  assert_output "#!${prefix}/bin/python2.7"
+  run cat "${prefix}/lib/pkgconfig/python.pc"
+  assert_output "prefix=${prefix}"
+}
+
+@test "leaves binary data containing the build prefix untouched" {
+  local prefix="${BATS_TEST_TMPDIR}/prefix"
+  local old="/build/2.7.18"
+  stub_patchelf
+  create_interpreter
+  printf '%s/bin/python2.7\0data' "$old" > "${BATS_TEST_TMPDIR}/original"
+  cp "${BATS_TEST_TMPDIR}/original" "${prefix}/data.bin"
+
+  run pyenv-binary-relocate "$prefix" "$old"
+  assert_success
+  cmp "${BATS_TEST_TMPDIR}/original" "${prefix}/data.bin"
+}
+
 @test "relocates macOS load commands without changing unrelated entries" {
   local prefix="${BATS_TEST_TMPDIR}/prefix&target"
   local old="/build prefix/3.12.7"

@@ -203,11 +203,7 @@ Darwin )
 esac
 
 build_package_relocate() {
-  if [ "$os" = "Darwin" ]; then
-    pyenv binary relocate "$PREFIX_PATH" "$BUILD_PREFIX"
-  else
-    pyenv binary relocate "$PREFIX_PATH"
-  fi
+  pyenv binary relocate "$PREFIX_PATH" ${BUILD_PREFIX:+"$BUILD_PREFIX"}
 }
 
 install_package "Python-${VERSION}-binary" "${ARCHIVE_URL}#${SHA256}" copy relocate

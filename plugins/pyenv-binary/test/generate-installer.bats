@@ -154,21 +154,32 @@ create_meta() {
 }
 
 @test "the generated macOS definition preserves both relocation arguments" {
+  create_stub uname 'case "$1" in -s) echo Darwin;; -m) echo arm64;; esac'
+  create_stub sw_vers 'echo 15.5'
+  create_path_executable otool true
+  create_path_executable install_name_tool true
+  check_relocation_args Darwin arm64 ''
+}
+
+@test "the generated Linux definition preserves both relocation arguments" {
+  create_stub uname 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac'
+  create_stub getconf 'echo "glibc 2.31"'
+  create_path_executable patchelf true
+  check_relocation_args Linux x86_64 'glibc 2.17'
+}
+
+check_relocation_args() {
   local archive="${BATS_TEST_TMPDIR}/3.12.7.tar.gz"
   local cache="${BATS_TEST_TMPDIR}/cache"
   local definition="${BATS_TEST_TMPDIR}/definition"
   local prefix="${BATS_TEST_TMPDIR}/install"
   pyenv-binary-generate-installer \
-    "$(create_meta Darwin arm64 '' '/build prefix/$name')" \
+    "$(create_meta "$@" '/build prefix/$name')" \
     --archive-url http://example.com/3.12.7.tar.gz -o "$definition"
   mkdir -p "$cache"
   cp "$archive" "${cache}/Python-3.12.7-binary.tar.gz"
   create_stub pyenv 'printf "argc=%s\narg1=%s\narg2=%s\narg3=%s\narg4=%s\n" "$#" "$1" "$2" "$3" "$4"'
-  create_stub uname 'case "$1" in -s) echo Darwin;; -m) echo arm64;; esac'
-  create_stub sw_vers 'echo 15.5'
   create_stub ldconfig true
-  create_path_executable otool true
-  create_path_executable install_name_tool true
 
   PYTHON_BUILD_CACHE_PATH="$cache" run \
     "${BATS_TEST_DIRNAME}/../../python-build/bin/python-build" "$definition" "$prefix"
