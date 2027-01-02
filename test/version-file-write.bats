@@ -23,6 +23,19 @@ _setup() {
   assert [ ! -e ".python-version" ]
 }
 
+@test "writes versions that look like echo options literally" {
+  run pyenv-version-file-write --force ".python-version" -n 3.12 -e
+  assert_success ""
+  assert_equal $'-n\n3.12\n-e' "$(cat .python-version)"
+}
+
+@test "an empty argument leaves an existing version file untouched" {
+  echo "3.12" > .python-version
+  run pyenv-version-file-write --force ".python-version" 3.13 "" 3.14
+  assert_failure "pyenv: invalid empty version argument"
+  assert_equal "3.12" "$(cat .python-version)"
+}
+
 @test "setting nonexistent version fails" {
   assert [ ! -e ".python-version" ]
   run pyenv-version-file-write ".python-version" "2.7.6"
