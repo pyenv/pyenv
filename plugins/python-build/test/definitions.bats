@@ -96,8 +96,10 @@ jython-2.7-beta3"
 
 @test "removing duplicate Python versions" {
   export PYTHON_BUILD_ROOT="$BATS_TEST_TMPDIR"
-  export PYTHON_BUILD_DEFINITIONS="${PYTHON_BUILD_ROOT}/share/python-build"
-  mkdir -p "$PYTHON_BUILD_DEFINITIONS"
+  export PYTHON_BUILD_DEFINITIONS="$BATS_TEST_TMPDIR/plugin"
+  mkdir -p "$PYTHON_BUILD_DEFINITIONS" "$PYTHON_BUILD_ROOT/share/python-build"
+  touch "$PYTHON_BUILD_ROOT/share/python-build/2.7.8"
+  touch "$PYTHON_BUILD_ROOT/share/python-build/3.5.0"
   touch "${PYTHON_BUILD_DEFINITIONS}/2.7.8"
   touch "${PYTHON_BUILD_DEFINITIONS}/3.4.2"
 
@@ -106,5 +108,18 @@ jython-2.7-beta3"
   assert_output <<OUT
 2.7.8
 3.4.2
+3.5.0
 OUT
+}
+
+@test "list the default definition directory only once when a plugin links to it" {
+  export PYTHON_BUILD_ROOT="$BATS_TEST_TMPDIR"
+  export PYTHON_BUILD_DEFINITIONS="$BATS_TEST_TMPDIR/plugin"
+  mkdir -p "$PYTHON_BUILD_ROOT/share/python-build"
+  ln -s "$PYTHON_BUILD_ROOT/share/python-build" "$PYTHON_BUILD_DEFINITIONS"
+  stub ls "* : echo 3.4.2"
+
+  run python-build --definitions
+  assert_success "3.4.2"
+  unstub ls
 }
