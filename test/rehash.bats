@@ -252,6 +252,22 @@ SH
   assert_success "custom"
 }
 
+@test "make_shims in a hook adds basenames without replacing the initial shims" {
+  create_alt_executable_in_version "3.4" "python"
+  create_alt_executable_in_version "3.5" "pip"
+  create_hook rehash more.bash <<'SH'
+printf 'custom\n' > "$SHIM_PATH/python"
+make_shims /plugin/bin/python "/plugin/bin/extra tool"
+SH
+
+  run pyenv-rehash
+  assert_success ""
+  assert [ -x "$PYENV_ROOT/shims/pip" ]
+  assert [ -x "$PYENV_ROOT/shims/extra tool" ]
+  run cat "$PYENV_ROOT/shims/python"
+  assert_success "custom"
+}
+
 @test "repairs existing shims before rehash hooks invoke them" {
   create_alt_executable_in_version "3.4" "python" "echo works"
   pyenv-rehash

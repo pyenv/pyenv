@@ -130,6 +130,14 @@ install_shims() {
 # registered for installation as a shim. In this way, plugins may call
 # `make_shims` with a glob to register many shims at once.
 make_shims() {
+  # pyenv-versions --executables already returns unique basenames. On
+  # Bash 3, avoid joining and searching the growing array for each one.
+  if [[ -n ${initial_shims:-} && ${BASH_VERSINFO[0]} -lt 4 ]]; then
+    registered_shims=("$@")
+    install_shims "$@"
+    return
+  fi
+
   local file shim
   for file; do
     shim="${file##*/}"
@@ -214,7 +222,9 @@ executables="$(pyenv-versions --executables)"
 OLDIFS="$IFS"
 IFS=/
 set -f
+initial_shims=1
 make_shims $executables
+unset initial_shims
 set +f
 
 # Allow plugins to register shims.
