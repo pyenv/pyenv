@@ -58,7 +58,15 @@ IFS=$'\n'
             echo "$prefix"
             exit $exitcode;
         fi
-        DEFINITION_CANDIDATES=( $(pyenv-versions --bare --skip-envs) )
+        # Launching `pyenv-versions --bare --skip-envs' on every shim call is slow,
+        # and its sorting is not needed here.
+        DEFINITION_CANDIDATES=()
+        shopt -s dotglob
+        set +f
+        for candidate in "$PYENV_ROOT/versions/"*; do
+            [[ -d $candidate ]] && DEFINITION_CANDIDATES+=("${candidate##*/}")
+        done
+        set -f
     else
         DEFINITION_CANDIDATES=( $(pyenv-install --list --bare) )
     fi
