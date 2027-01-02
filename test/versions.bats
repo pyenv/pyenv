@@ -142,6 +142,28 @@ OUT
 OUT
 }
 
+@test "looks up the origin once for multiple selected versions" {
+  stub_system_python
+  create_version "3.3.3"
+  create_version "3.4.0"
+  create_hook version-origin count.bash <<'SH'
+echo called >> "$PYENV_ROOT/origins"
+PYENV_VERSION_ORIGIN="test plugin"
+SH
+
+  PYENV_VERSION=3.3.3:3.4.0 run pyenv-versions --bare
+  assert_success
+  assert [ ! -e "$PYENV_ROOT/origins" ]
+
+  PYENV_VERSION=3.3.3:3.4.0 run pyenv-versions
+  assert_success <<OUT
+  system
+* 3.3.3 (set by test plugin)
+* 3.4.0 (set by test plugin)
+OUT
+  assert_equal "$(cat "$PYENV_ROOT/origins")" "called"
+}
+
 @test "bare doesn't indicate current version" {
   create_version "3.3.3"
   create_version "3.4.0"
