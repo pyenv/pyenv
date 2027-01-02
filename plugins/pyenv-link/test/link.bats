@@ -39,6 +39,17 @@ OUT
   assert_equal "$PYENV_TEST_DIR/external env" "$(readlink "$PYENV_ROOT/versions/custom")"
 }
 
+@test "resolves symlinks when realpath is unavailable" {
+  local bin="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$bin" "$PYENV_TEST_DIR/source"
+  ln -s "$(command -v mkdir)" "$(command -v ln)" "$(command -v pyenv-link-version)" "$bin/"
+  ln -s source "$PYENV_TEST_DIR/alias"
+
+  run env PATH="$bin" "$BASH" "$bin/pyenv-link-version" "$PYENV_TEST_DIR/alias" custom
+  assert_success
+  assert_equal "$PYENV_TEST_DIR/source" "$(readlink "$PYENV_ROOT/versions/custom")"
+}
+
 @test "refuses a dangling destination link" {
   mkdir -p "$PYENV_ROOT/versions" "$PYENV_TEST_DIR/source"
   ln -s missing "$PYENV_ROOT/versions/dangling"
