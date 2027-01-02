@@ -50,6 +50,26 @@ SH
   assert_success "${PYENV_TEST_DIR}/bin/kill-all-humans"
 }
 
+@test "removes literal shim paths without removing matching directories" {
+  export PYENV_ROOT="${PYENV_TEST_DIR}/root[1]"
+  local other="${PYENV_TEST_DIR}/root1/shims"
+  create_executable "${PYENV_ROOT}/shims" "demo"
+  create_executable "$other" "demo"
+
+  PATH="${PYENV_ROOT}/shims:${PYENV_ROOT}/shims:$other:$PATH" PYENV_VERSION=system run pyenv-which demo
+  assert_success "$other/demo"
+}
+
+@test "treats custom shim paths with glob characters literally" {
+  local custom="${PYENV_TEST_DIR}/custom*"
+  local other="${PYENV_TEST_DIR}/custom-bin"
+  create_executable "$custom" "demo"
+  create_executable "$other" "demo"
+
+  PATH="$custom:$other:$PATH" _PYENV_SHIM_PATHS_DEMO="$custom" PYENV_VERSION=system run pyenv-which demo
+  assert_success "$other/demo"
+}
+
 @test "searches PATH for system version (shims appended)" {
   create_path_executable "kill-all-humans"
   create_executable "${PYENV_ROOT}/shims" "kill-all-humans"
