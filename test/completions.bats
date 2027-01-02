@@ -95,3 +95,25 @@ pyenv + => .
 errors: 0
 OUT
 }
+
+@test "forwards completed arguments before the current word (pwsh)" {
+  command -v pwsh >/dev/null || skip "-- pwsh not installed"
+  create_command "pyenv-hello" "#!$BASH
+# Provide pyenv completions
+if [[ \$1 == --complete && \$# == 3 && \$2 == list && \$3 == 'two words' ]]; then
+  printf '%s\n' alpha beta
+fi"
+  run pwsh -nop -noni -c '
+    iex (gc "$Env:_PYENV_INSTALL_PREFIX/completions/pyenv.pwsh" -Raw)
+    $line = "pyenv hello list ""two words"" "
+    (TabExpansion2 $line $line.Length).CompletionMatches.CompletionText
+    $line += "beta"
+    (TabExpansion2 $line ($line.Length - 3)).CompletionMatches.CompletionText'
+  assert_success
+  assert_output <<OUT
+--help
+alpha
+beta
+beta
+OUT
+}
