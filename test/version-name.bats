@@ -147,3 +147,12 @@ OUT
   assert_success
   assert_output "python-3.12.6"
 }
+
+@test "a python- prefix does not cause a second lookup for the next unprefixed version" {
+  create_version "3.12.6"
+  create_stub pyenv-latest 'echo "$2" >> "$BATS_TEST_TMPDIR/lookups"' 'exit 1'
+
+  PYENV_VERSION="python-3.12.6:3.11" run pyenv-version-name -f
+  assert_success "3.12.6:3.11"
+  assert_equal "3.11" "$(cat "$BATS_TEST_TMPDIR/lookups")"
+}

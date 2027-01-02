@@ -51,13 +51,13 @@ versions=()
 OLDIFS="$IFS"
 { IFS=:
   any_not_installed=
-  normalization_done=
   # Unquoted $VAR does glob expansion (against the current dir's contents) after IFS-splitting
   # which is undesired
   set -f
   for version in ${PYENV_VERSION}; do
     # Remove the explicit 'python-' prefix from versions like 'python-3.12'.
     normalised_version="${version#python-}"
+    normalization_done=
     [[ $version != "${normalised_version}" ]] && normalization_done=1
     if [[ $version == "system" ]] || version_exists "${normalised_version}" ; then
       versions+=("${normalised_version}")
