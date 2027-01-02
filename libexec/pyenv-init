@@ -480,6 +480,7 @@ function append_lines() {
 }
 
 function init_dirs() {
+  [[ -d "${PYENV_ROOT}/shims" && -d "${PYENV_ROOT}/versions" ]] && return 0
   mkdir -p "${PYENV_ROOT}/"{shims,versions}
 }
 

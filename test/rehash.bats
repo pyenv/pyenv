@@ -10,6 +10,15 @@ load test_helper
   rmdir "${PYENV_ROOT}/shims"
 }
 
+@test "rehash skips mkdir and find when the shims directory exists without a lock" {
+  mkdir -p "${PYENV_ROOT}/shims"
+  create_stub find 'touch "$PYENV_TEST_DIR/find-called"'
+  create_stub mkdir "exit 1"
+  run pyenv-rehash
+  assert_success ""
+  assert [ ! -e "$PYENV_TEST_DIR/find-called" ]
+}
+
 @test "non-writable shims directory" {
   mkdir -p "${PYENV_ROOT}/shims"
   chmod -w "${PYENV_ROOT}/shims"
