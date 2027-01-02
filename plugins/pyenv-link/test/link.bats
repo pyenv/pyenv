@@ -59,3 +59,43 @@ OUT
   assert_failure "pyenv-link: invalid version name \`../outside'"
   assert [ ! -e "$PYENV_ROOT/outside" ]
 }
+
+@test "newly linked commands take precedence over system commands without a manual rehash" {
+  create_executable "$PYENV_TEST_DIR/bin" linked-tool 'echo system'
+  create_executable "$PYENV_TEST_DIR/external env/bin" linked-tool 'echo linked'
+  cd "$PYENV_TEST_DIR"
+
+  run pyenv link version --quiet "$PYENV_TEST_DIR/external env" custom
+  assert_success ""
+  pyenv local custom
+  run env linked-tool
+  assert_success "linked"
+}
+
+@test "a dry run does not rehash" {
+  mkdir -p "$PYENV_TEST_DIR/external"
+  create_stub pyenv-rehash 'exit 17'
+
+  run pyenv-link version --dry "$PYENV_TEST_DIR/external" custom
+  assert_success "Linked new version named custom"
+  assert [ ! -L "$PYENV_ROOT/versions/custom" ]
+}
+
+@test "reports rehash failure and leaves the link available for retry" {
+  mkdir -p "$PYENV_TEST_DIR/external"
+  create_stub pyenv-rehash 'exit 17'
+
+  run pyenv-link version "$PYENV_TEST_DIR/external" custom
+  assert_equal 17 "$status"
+  assert_output "pyenv-link: linked custom, but failed to refresh shims. Run 'pyenv rehash' to retry."
+  assert [ -L "$PYENV_ROOT/versions/custom" ]
+}
+
+@test "direct helper calls leave rehashing to the caller" {
+  mkdir -p "$PYENV_TEST_DIR/external"
+  create_stub pyenv-rehash 'exit 17'
+
+  run pyenv-link-version --quiet "$PYENV_TEST_DIR/external" custom
+  assert_success ""
+  assert [ -L "$PYENV_ROOT/versions/custom" ]
+}
