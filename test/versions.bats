@@ -227,6 +227,51 @@ OUT
   assert_success "moopython/python/python1/python_bar/python_foo/"
 }
 
+@test "--executables ignores CDPATH and leaves sort in the caller's directory" {
+  create_alt_executable_in_version "3.12" python
+  create_executable "$PWD/decoy/root/versions/3.12/bin" unexpected
+  export REAL_SORT="$(type -P sort)"
+  create_stub sort 'exit 1'
+  create_executable "$PWD/tools" sort <<'SH'
+[ "$PWD" = "$PYENV_TEST_DIR" ] || exit 1
+exec "$REAL_SORT" "$@"
+SH
+  export PATH="tools:$PATH"
+  export PYENV_ROOT=root
+  export CDPATH="$PWD/decoy"
+
+  run pyenv-versions --executables
+  assert_success "python/"
+}
+
+@test "--executables does not start sort without version directories" {
+  mkdir -p "$PYENV_ROOT/versions"
+  create_stub sort 'exit 1'
+
+  run pyenv-versions --executables
+  assert_success ""
+
+  touch "$PYENV_ROOT/versions/.gitkeep"
+  create_alias "missing" "no-such-version"
+  run pyenv-versions --executables
+  assert_success ""
+}
+
+@test "--executables skips a linked bin but keeps a different env with the same name" {
+  create_alt_executable_in_version "3.11/envs/shared env" first
+  create_alt_executable_in_version "3.12/envs/shared env" second
+  create_alias "shared env" "${PYENV_ROOT}/versions/3.11/envs/shared env"
+
+  # Keep duplicate names visible so the final sort cannot hide a second scan.
+  export REAL_SORT="$(type -P sort)"
+  create_stub sort <<'SH'
+exec "$REAL_SORT" -z
+SH
+
+  run pyenv-versions --executables
+  assert_success "first/second/"
+}
+
 @test "--known is an alias to pyenv-install --list" {
   create_version "3.3.3"
   create_stub pyenv-install 'echo "pyenv-install $*"'
