@@ -136,53 +136,127 @@ if [ "$os" != "$EXPECT_OS" ] || [ "$arch" != "$EXPECT_ARCH" ]; then
   exit 1
 fi
 
-# Refuse a target whose glibc is older than the one the archive was built on;
-# the dynamic loader would reject the binaries.
+_pyenv_binary_version_lt() {
+  local IFS=.
+  local a b i va vb
+  read -ra a <<< "$1"
+  read -ra b <<< "$2"
+  for ((i = 0; i < ${#a[@]} || i < ${#b[@]}; i++)); do
+    va="${a[i]:-0}"
+    vb="${b[i]:-0}"
+    va="${va%%[!0-9]*}"
+    vb="${vb%%[!0-9]*}"
+    [ -n "$va" ] || va=0
+    [ -n "$vb" ] || vb=0
+    if [ "$((10#$va))" -lt "$((10#$vb))" ]; then
+      return 0
+    elif [ "$((10#$va))" -gt "$((10#$vb))" ]; then
+      return 1
+    fi
+  done
+  return 1
+}
+
+# Refuse a target that does not use glibc or whose glibc is older than the one
+# the archive was built on; the dynamic loader would reject the binaries.
 case "$EXPECT_LIBC" in
 "glibc "* )
   build_libc="${EXPECT_LIBC#glibc }"
-  target_libc="$(getconf GNU_LIBC_VERSION 2>/dev/null || true)"
+  target_libc=
+  libc_detected=
+  if command -v getconf >/dev/null 2>&1; then
+    target_libc="$(getconf GNU_LIBC_VERSION 2>/dev/null || true)"
+    libc_detected=1
+  elif command -v ldd >/dev/null 2>&1; then
+    ldd_out="$(ldd --version 2>&1 || true)"
+    ldd_line="${ldd_out%%$'\n'*}"
+    ldd_line="${ldd_line%"${ldd_line##*[![:space:]]}"}"
+    case "$ldd_line" in
+    *"GNU libc"* | *GLIBC* | *glibc* )
+      ldd_ver="${ldd_line##* }"
+      if [[ "$ldd_ver" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?([-+].*)?$ ]]; then
+        target_libc="glibc ${ldd_ver}"
+        libc_detected=1
+      fi
+      ;;
+    "" )
+      ;;
+    * )
+      libc_detected=1
+      ;;
+    esac
+  fi
   case "$target_libc" in
   "glibc "* )
     target_libc="${target_libc#glibc }"
-    older="$(printf '%s\n%s\n' "$build_libc" "$target_libc" | sort -V | head -n1)"
-    if [ "$older" = "$target_libc" ] && [ "$target_libc" != "$build_libc" ]; then
+    if _pyenv_binary_version_lt "$target_libc" "$build_libc"; then
       echo "pyenv-binary: archive needs glibc ${build_libc} or newer, but this system has ${target_libc}" >&2
       exit 1
     fi
+    ;;
+  * )
+    if [ -n "$libc_detected" ]; then
+      echo "pyenv-binary: archive needs ${EXPECT_LIBC} or newer, but this system does not use glibc" >&2
+    else
+      echo "pyenv-binary: archive needs ${EXPECT_LIBC} or newer, but cannot determine system libc version" >&2
+    fi
+    exit 1
     ;;
   esac
   ;;
 esac
 
-# Required system libraries must already be present on the target. Linux lists
-# the soname first; FreeBSD lists it in the resolved path, so normalize that
-# path before matching exact names.
-cache=
-if command -v ldconfig &>/dev/null; then
-  case "$os" in
-  FreeBSD )
-    cache="$(ldconfig -r 2>/dev/null)" &&
-      cache="$(printf '%s\n' "$cache" | awk -F ' *=> *' '{ sub(/^.*\//, "", $2); print $2 }')" \
-      || cache=
-    ;;
-  * )
-    cache="$(ldconfig -p 2>/dev/null)" || cache=
-    ;;
-  esac
-fi
-if [ -n "$cache" ]; then
+# Required system libraries must already be present on the target. On macOS,
+# Apple's libraries live in the dyld shared cache rather than on disk, so only
+# check paths outside /System/Library/ and /usr/lib/. On Linux and FreeBSD,
+# query ldconfig (falling back to /sbin and /usr/sbin for non-root users).
+if [ "$os" = "Darwin" ]; then
   missing=
   for dep in $DEPS; do
-    printf '%s\n' "$cache" | awk -v d="$dep" '$1 == d { found = 1 } END { exit !found }' \
-      || missing="${missing} ${dep}"
+    case "$dep" in
+    /System/Library/* | /usr/lib/* ) continue ;;
+    esac
+    [ -e "$dep" ] || missing="${missing} ${dep}"
   done
   if [ -n "$missing" ]; then
     echo "pyenv-binary: missing required system libraries:${missing}" >&2
     exit 1
   fi
-elif [ -n "$DEPS" ]; then
-  echo "pyenv-binary: cannot check required system libraries (ldconfig cache unavailable)" >&2
+else
+  cache=
+  ldconfig_bin=
+  if command -v ldconfig &>/dev/null; then
+    ldconfig_bin=ldconfig
+  elif [ -x /sbin/ldconfig ]; then
+    ldconfig_bin=/sbin/ldconfig
+  elif [ -x /usr/sbin/ldconfig ]; then
+    ldconfig_bin=/usr/sbin/ldconfig
+  fi
+  if [ -n "$ldconfig_bin" ]; then
+    case "$os" in
+    FreeBSD )
+      cache="$("$ldconfig_bin" -r 2>/dev/null)" &&
+        cache="$(printf '%s\n' "$cache" | awk -F ' *=> *' '{ sub(/^.*\//, "", $2); print $2 }')" \
+        || cache=
+      ;;
+    * )
+      cache="$("$ldconfig_bin" -p 2>/dev/null)" || cache=
+      ;;
+    esac
+  fi
+  if [ -n "$cache" ]; then
+    missing=
+    for dep in $DEPS; do
+      printf '%s\n' "$cache" | awk -v d="$dep" '$1 == d { found = 1 } END { exit !found }' \
+        || missing="${missing} ${dep}"
+    done
+    if [ -n "$missing" ]; then
+      echo "pyenv-binary: missing required system libraries:${missing}" >&2
+      exit 1
+    fi
+  elif [ -n "$DEPS" ]; then
+    echo "pyenv-binary: cannot check required system libraries (ldconfig cache unavailable)" >&2
+  fi
 fi
 
 case "$os" in
