@@ -26,6 +26,41 @@ SH
   [[ $output != *hello* ]]
 }
 
+@test "command list reads literal summaries without the full help parser" {
+  create_path_executable gawk 'exit 1'
+  create_path_executable pyenv-sh-hello <<'SH'
+# Usage: pyenv hello
+# Summary: Earlier text
+# Summary: Print "$HOME" and \n literally
+echo hello
+# Summary: Outside the header
+SH
+
+  run pyenv-help
+  assert_success
+  assert_line '   hello       Print "$HOME" and \n literally'
+}
+
+@test "command list includes a summary on an unterminated last line" {
+  create_path_executable pyenv-hello :
+  printf '%s' '# Summary: No newline' > "${PYENV_TEST_DIR}/bin/pyenv-hello"
+
+  run pyenv-help
+  assert_success
+  assert_line '   hello       No newline'
+}
+
+@test "an unreadable command does not truncate the command list" {
+  create_path_executable pyenv-aaa :
+  chmod -r "${PYENV_TEST_DIR}/bin/pyenv-aaa"
+  skip_if_nonposix_security -r "${PYENV_TEST_DIR}/bin/pyenv-aaa"
+  create_path_executable pyenv-hello '# Summary: Still here'
+
+  run pyenv-help
+  assert_success
+  assert_line '   hello       Still here'
+}
+
 @test "undocumented command" {
   mkdir -p "${PYENV_TEST_DIR}/bin"
   cat > "${PYENV_TEST_DIR}/bin/pyenv-hello" <<SH
