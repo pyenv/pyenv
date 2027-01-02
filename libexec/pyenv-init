@@ -18,6 +18,7 @@ if [ "${1:-}" = "--complete" ]; then
   echo bash
   echo fish
   echo ksh
+  echo nu
   echo pwsh
   echo zsh
   exit
@@ -182,6 +183,13 @@ function help_() {
       echo
       print_pwsh_shell_setup
       ;;
+    nu )
+      echo '# Load pyenv automatically by appending'
+      echo '# the following to your config.nu'
+      echo '# (run `$nu.config-path` in Nushell to find it):'
+      echo
+      print_nu_shell_setup
+      ;;
     * )
       echo '# Load pyenv automatically by appending'
       echo -n "# the following to "
@@ -233,6 +241,14 @@ function escape_for_single_quoted_pwsh() {
   # it becomes a literal backslash. Double single-quotes via a var instead.
   local q="'"
   s="${s//${q}/${q}${q}}"
+  printf '%s' "$s"
+}
+
+# Escape a value for inclusion inside double quotes in a Nushell script.
+function escape_for_double_quoted_nu() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
   printf '%s' "$s"
 }
 
@@ -294,6 +310,18 @@ function print_pwsh_shell_setup() {
   echo 'if (Test-Path -LP "$Env:PYENV_ROOT/bin" -PathType Container) {'
   echo '  $Env:PATH="$Env:PYENV_ROOT/bin:$Env:PATH" }'
   echo 'iex ((pyenv init -) -join "`n")'
+}
+
+function print_nu_shell_setup() {
+  if pyenv_root_is_default; then
+    echo '$env.PYENV_ROOT = ($env.HOME | path join ".pyenv")'
+  else
+    printf '$env.PYENV_ROOT = "%s"\n' "$(escape_for_double_quoted_nu "${PYENV_ROOT}")"
+  fi
+  echo 'if ($env.PYENV_ROOT | path join "bin" | path type) == "dir" {'
+  echo '  $env.PATH = ($env.PATH | prepend ($env.PYENV_ROOT | path join "bin")) }'
+  echo 'mkdir ($nu.data-dir | path join "vendor/autoload")'
+  echo 'pyenv init - nu | save --force ($nu.data-dir | path join "vendor/autoload/pyenv.nu")'
 }
 
 function expand_home_path() {
@@ -498,6 +526,11 @@ function print_path() {
           print_path_prepend_shims
           echo '}'
           ;;
+      nu )
+          echo 'if "'"$(escape_for_double_quoted_nu "${PYENV_ROOT}/shims")"'" not-in ($env.PATH | split row (char esep)) {'
+          print_path_prepend_shims
+          echo '}'
+          ;;
       * )
           echo 'if [[ ":$PATH:" != *'\':"${PYENV_ROOT}"/shims:\''* ]]; then'
           print_path_prepend_shims
@@ -513,6 +546,10 @@ function print_path() {
         ;;
       pwsh )
         echo '$Env:PATH="$(($Env:PATH -split '"':'"' | where { -not ($_ -match '"'${PYENV_ROOT}/shims'"') }) -join '"':'"')"'
+        print_path_prepend_shims
+        ;;
+      nu )
+        echo '$env.PATH = ($env.PATH | split row (char esep) | where {|p| $p != "'"$(escape_for_double_quoted_nu "${PYENV_ROOT}/shims")"'" })'
         print_path_prepend_shims
         ;;
       zsh )
@@ -546,6 +583,9 @@ function print_path_prepend_shims() {
       pwsh )
           echo '$Env:PATH="'"${PYENV_ROOT}"'/shims:$Env:PATH"'
           ;;
+      nu )
+          echo '$env.PATH = ($env.PATH | split row (char esep) | prepend "'"$(escape_for_double_quoted_nu "${PYENV_ROOT}/shims")"'")'
+          ;;
       * )
           echo 'export PATH="'"${PYENV_ROOT}"'/shims:${PATH}"'
           ;;
@@ -560,6 +600,9 @@ function print_env() {
   pwsh )
     echo '$Env:PYENV_SHELL="'"$shell"'"'
     ;;
+  nu )
+    echo '$env.PYENV_SHELL = "'"$shell"'"'
+    ;;
   * )
     echo "export PYENV_SHELL=$shell"
     ;;
@@ -573,6 +616,9 @@ function print_completion() {
     pwsh )
       echo "iex (gc $completion -Raw)"
       ;;
+    nu )
+      echo 'source "'"$(escape_for_double_quoted_nu "$completion")"'"'
+      ;;
     * )
       echo "source '$completion'"
       ;;
@@ -585,6 +631,9 @@ function print_rehash() {
     case "$shell" in
     pwsh )
       echo '& pyenv rehash'
+      ;;
+    nu )
+      echo '^pyenv rehash'
       ;;
     * )
       echo 'command pyenv rehash'
@@ -629,6 +678,38 @@ function pyenv {
 }
 EOS
     ;;
+  nu )
+    # Nushell cannot evaluate code printed by a command, so for nu the `sh-*`
+    # commands print a NUON record of environment variables to set
+    # (a null value unsets the variable) or a string to return.
+    local completer=
+    if [ -r "${_PYENV_INSTALL_PREFIX}/completions/pyenv.nu" ]; then
+      completer='@"nu-complete pyenv"'
+    fi
+    local quoted_commands=() command
+    for command in ${commands[@]+"${commands[@]}"}; do
+      quoted_commands+=("\"$command\"")
+    done
+    cat <<EOS
+def --env --wrapped pyenv [...args: string${completer}] {
+  let command = (\$args | get 0? | default "")
+  if \$command in [${quoted_commands[*]:-}] {
+    let output = (^pyenv \$"sh-(\$command)" ...(\$args | skip 1))
+    if (\$output | is-empty) { return }
+    let result = try { \$output | from nuon } catch {
+      error make --unspanned {msg: \$"pyenv: the output of sh-(\$command) is not NUON; this command may not support Nushell"}
+    }
+    if (\$result | describe -d).type != "record" { return \$result }
+    for name in (\$result | columns) {
+      let value = (\$result | get \$name)
+      if \$value == null { hide-env -i \$name } else { load-env {\$name: \$value} }
+    }
+  } else {
+    ^pyenv ...\$args
+  }
+}
+EOS
+    ;;
   ksh | ksh93 | mksh )
     echo \
 'function pyenv {
@@ -641,7 +722,7 @@ EOS
     ;;
   esac
 
-  if [ "$shell" != "fish" ] && [ "$shell" != "pwsh" ]; then
+  if [ "$shell" != "fish" ] && [ "$shell" != "pwsh" ] && [ "$shell" != "nu" ]; then
     IFS="|"
     echo \
 '  [ "$#" -gt 0 ] && shift
