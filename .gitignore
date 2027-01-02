@@ -1,6 +1,7 @@
 /shims
 /version
 /versions
+/binaries
 /sources
 /cache
 /libexec/*.dylib

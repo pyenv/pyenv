@@ -3,9 +3,8 @@
 Package an installed Python version into a relocatable archive that can be
 installed on another machine.
 
-This is experimental and intentionally decoupled: it does not change
-`pyenv install` or any other command. You drive it explicitly through
-`pyenv binary`. Run `pyenv binary <command> --help` for details on a command.
+This is experimental. Use `pyenv binary install` to opt in.
+Run `pyenv binary <command> --help` for details on a command.
 
 ## Portability
 
@@ -48,6 +47,12 @@ when an `ldconfig` cache is available; otherwise, it warns and proceeds.
 ```sh
 pyenv binary install 3.14.7
 ```
+
+`pyenv versions` shows the installed build, for example
+`3.14.7 --> /home/user/.pyenv/binaries/3.14.7-ubuntu-24.04-x86_64`.
+
+`pyenv uninstall` also deletes the package once no other version links to it.
+Don't keep your own files in `$(pyenv root)/binaries`.
 
 A definition with the selected package entry's name in a plugin's
 `share/pyenv-binary/definitions` directory overrides the published definition.

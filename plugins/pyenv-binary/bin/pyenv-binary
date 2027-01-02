@@ -6,7 +6,7 @@
 #
 # `pyenv binary` packages an already-installed Python version into a relocatable
 # archive that can be installed on another machine. It is experimental and does
-# not touch `pyenv install' or any other command.
+# not change `pyenv install'.
 #
 # Run `pyenv binary' to list its commands, or `pyenv binary <command> --help'
 # for command-specific help.
