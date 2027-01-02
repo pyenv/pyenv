@@ -527,11 +527,13 @@ function print_path() {
         # (SSH provides /etc/ssh/sshrc and ~/.ssh/rc for that but no-one seems to use them for some reason).
         # This has caused an infinite `bashrc` execution loop for those people in the below nested Bash invocation (#2367).
         # --norc negates this behavior of such a customized Bash.
-        echo 'PATH="$(bash --norc -ec '\''IFS=:; paths=($PATH); '
+        printf '%s\n' 'PATH="$(bash --norc -ec '\''set -f; IFS=:; paths=($PATH); '
         echo 'for i in ${!paths[@]}; do '
         echo 'if [[ ${paths[i]} == "'\'\'"${PYENV_ROOT}/shims"\'\''" ]]; then unset '\'\\\'\''paths[i]'\'\\\'\''; '
         echo 'fi; done; '
-        echo 'echo "${paths[*]}"'\'')"'
+        # Keep newlines at the end of PATH through command substitution.
+        echo 'printf "%s." "${paths[*]}"'\'')"'
+        echo 'PATH="${PATH%.}"'
         print_path_prepend_shims
         ;;
     esac
