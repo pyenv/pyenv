@@ -145,6 +145,32 @@ OUT
   assert cmp "${PYENV_ROOT}/shims/aaa" "${PYENV_ROOT}/shims/python"
 }
 
+@test "repairs a shim that lost its executable bit" {
+  create_alt_executable_in_version "3.4" "python"
+  pyenv-rehash
+  chmod -x "${PYENV_ROOT}/shims/python"
+  skip_if_nonposix_security -x "${PYENV_ROOT}/shims/python"
+
+  run pyenv-rehash
+  assert_success ""
+  assert [ -x "${PYENV_ROOT}/shims/python" ]
+}
+
+@test "replaces a non-executable shim symlink without changing its target" {
+  create_alt_executable_in_version "3.4" "python"
+  pyenv-rehash
+  mv "${PYENV_ROOT}/shims/python" "${PYENV_TEST_DIR}/target"
+  chmod -x "${PYENV_TEST_DIR}/target"
+  skip_if_nonposix_security -x "${PYENV_TEST_DIR}/target"
+  ln -s "${PYENV_TEST_DIR}/target" "${PYENV_ROOT}/shims/python"
+
+  run pyenv-rehash
+  assert_success ""
+  assert [ -x "${PYENV_ROOT}/shims/python" ]
+  assert [ ! -x "${PYENV_TEST_DIR}/target" ]
+  assert cmp "${PYENV_TEST_DIR}/target" "${PYENV_ROOT}/shims/python"
+}
+
 @test "repairs an unreadable shim without additional output" {
   create_alt_executable_in_version "3.4" "aaa"
   create_alt_executable_in_version "3.4" "python"
