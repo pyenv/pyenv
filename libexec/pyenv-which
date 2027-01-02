@@ -60,6 +60,15 @@ remove_from_path() {
   echo "$result"
 }
 
+# Build the same shim key as pyenv-exec without a pipeline for common names.
+# Keep the case conversion independent of the user's locale.
+set_shim_program() {
+  local LC_ALL=C
+  [[ $PYENV_COMMAND != -* && $PYENV_COMMAND != *[!a-zA-Z0-9._-]* ]] || return 1
+  PROGRAM="${PYENV_COMMAND^^}"
+  PROGRAM="${PROGRAM//[.-]/_}"
+}
+
 if [ -z "$PYENV_COMMAND" ]; then
   pyenv-help --usage which >&2
   exit 1
@@ -80,7 +89,9 @@ PYENV_COMMAND_PATH=
 for version in ${versions[@]+"${versions[@]}"} "$system"; do
   version_path=
   if [ "$version" = "system" ]; then
-    PROGRAM="$(echo "$PYENV_COMMAND" | tr a-z- A-Z_ | sed 's/[^A-Z0-9_]/_/g')"
+    if (( BASH_VERSINFO[0] < 4 )) || ! set_shim_program; then
+      PROGRAM="$(echo "$PYENV_COMMAND" | tr a-z- A-Z_ | sed 's/[^A-Z0-9_]/_/g')"
+    fi
     NR_CUSTOM_SHIM_PATHS="_PYENV_SHIM_PATHS_$PROGRAM"
     custom_shims=
     if [ -n "${!NR_CUSTOM_SHIM_PATHS:-}" ]; then
